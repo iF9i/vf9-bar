@@ -19,6 +19,15 @@ VF9 Bar **نسخة معدّلة** من [BirdBar 1.3.0](https://github.com/bbirdg
 [Smooth](https://github.com/fursonek/smooth) من fursonek والمساهمين. **أغلب العمل لهم**، والشكر لهم.
 ليست نسخة رسمية منهم، ولا تبلغهم بمشاكلها: بلّغ [هنا](https://github.com/iF9i/vf9-bar/issues).
 
+## شكر وحقوق
+
+**أنا ما صنعت هذا البرنامج.** صنعه أصحاب Smooth وBirdBar ونشروه مفتوح المصدر، فلهم الشكر على شغلهم وكرمهم.
+أنا أخذت نسختهم وعدّلت عليها اللي تحت، وأوعد بتعديلات أكثر كل ما سنحت لي الفرصة.
+
+- الطقس والبحث عن المدن من [Open-Meteo](https://open-meteo.com/) برخصة [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
+- الخطوط: Montserrat وAlexandria لأصحابها، برخصة SIL OFL.
+- مكتبات البرمجة ورخصها: [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt).
+
 ## وش عدّلنا (2026-12-28)
 
 **أضفنا**
@@ -50,6 +59,11 @@ A floating glass bar for Windows 11, in place of the taskbar. **A modified versi
 [BirdBar 1.3.0](https://github.com/bbirdg/BirdBar) by BlackBird, itself based on
 [Smooth](https://github.com/fursonek/smooth) by fursonek and contributors. Most of the work is theirs; this is not an
 official release of either.
+
+**I did not create this program.** Thank you to the authors of Smooth and BirdBar for building it and sharing it as
+open source. I changed their version, and I hope to improve it further whenever I get the chance.
+Weather and town search by [Open-Meteo](https://open-meteo.com/) (CC BY 4.0). Library licences:
+[THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt).
 
 Changed on 2026-12-28: added Umm al-Qura prayer times, app groups, a town step in the welcome screen and a custom accent
 colour; the pill now stays in the middle of the screen; new name, logo and program identity; fonts renamed; no update

@@ -58,6 +58,7 @@ Name: autostart; Description: "{cm:Autostart}"; Check: Fresh
 Source: "{#Exe}"; DestDir: "{app}"; DestName: "vf9bar.exe"; Flags: ignoreversion
 Source: "..\target\VF9Bar-source.zip"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
+Source: "..\THIRD-PARTY-LICENSES.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\crates\shell\res\fonts\OFL-*.txt"; DestDir: "{app}\fonts"; Flags: ignoreversion
 
 [Icons]
