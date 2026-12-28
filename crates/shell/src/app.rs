@@ -13,6 +13,7 @@ use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Config, DiskShows, Edge, Glass, Hide, Island, MotionSpeed, MotionStyle, Screens, Theme};
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
+use smooth_core::prayer::Due;
 use smooth_core::release::{Memory, News, Version};
 use smooth_core::store::{self, KeptTimer};
 use smooth_core::tray_menu::{self, Foreground, MenuFocus};
@@ -169,6 +170,9 @@ pub struct App {
     pub shown: Shown,
     pub dirty: u32,
     timers: Vec<(Tick, Instant)>,
+    /// The minute a prayer was last called, so it is called once.
+    prayed: i64,
+    pub back_to_welcome: bool,
     pub unsaved: Unsaved,
     lister: wins::Lister,
     walls: HashMap<isize, Rc<Bitmap>>,
@@ -302,6 +306,8 @@ impl App {
             shown: Shown::default(),
             dirty: topic::ALL,
             timers: vec![],
+            prayed: 0,
+            back_to_welcome: false,
             unsaved: Unsaved::default(),
             lister: wins::Lister::default(),
             walls: HashMap::new(),
@@ -619,6 +625,7 @@ impl App {
                 self.dirty |= topic::CLOCK | topic::AGENDA;
                 self.power();
                 self.screen_time();
+                self.pray();
                 self.after(Tick::Minute, (60 - self.st.now.rem_euclid(60)) as u64 * 1000 + 20);
             }
             Tick::Clock => {
@@ -1272,9 +1279,16 @@ impl App {
                 st.wallpapers = v;
                 self.dirty |= topic::WALL;
             }
-            Msg::ChosenIcon(id, path) => self.set(move |c| {
-                c.bar.icons.insert(id.clone(), path.clone());
-            }),
+            Msg::ChosenIcon(id, path) => {
+                if let Some(path) = path {
+                    self.set(move |c| {
+                        c.bar.icons.insert(id.clone(), path.clone());
+                    });
+                }
+                if std::mem::take(&mut self.back_to_welcome) {
+                    self.open(What::Welcome(1), None, None);
+                }
+            }
             Msg::Picked(p) => self.picked(p),
         }
     }
@@ -1788,7 +1802,7 @@ impl App {
         });
         let island = match &what {
             What::Widget(i) => *i,
-            What::Weather | What::Quick(_) => Island::Status,
+            What::Weather | What::Prayer | What::Quick(_) => Island::Status,
             What::Start if self.st.cfg.bar.floating_panels => Island::Apps,
             What::Windows(_) => Island::Apps,
             _ => Island::Pill,
@@ -2126,8 +2140,8 @@ impl App {
         self.after(Tick::Clean, 40_000);
         let own = own.to_string();
         match news {
-            Some(News::Updated) => self.say_update(&tr("BirdBar is now {}").replace("{}", &own), tr("Click to see what is new")),
-            Some(News::Failed(v)) => self.say_update(&tr("BirdBar {} could not be installed").replace("{}", &v), &tr("So this is {} again").replace("{}", &own)),
+            Some(News::Updated) => self.say_update(&tr("VF9 Bar is now {}").replace("{}", &own), tr("Click to see what is new")),
+            Some(News::Failed(v)) => self.say_update(&tr("VF9 Bar {} could not be installed").replace("{}", &v), &tr("So this is {} again").replace("{}", &own)),
             None => {}
         }
     }
@@ -2199,7 +2213,7 @@ impl App {
             if looking {
                 return;
             }
-            self.say_update(&tr("BirdBar {} is here").replace("{}", &v.to_string()), tr("Click to see what is new"));
+            self.say_update(&tr("VF9 Bar {} is here").replace("{}", &v.to_string()), tr("Click to see what is new"));
         }
     }
     /// A timer goes on in the next copy.
@@ -2208,6 +2222,31 @@ impl App {
             let t = KeptTimer { total: t.total, left: t.left().as_millis() as i64, at: util::now(), paused: t.paused.is_some(), focus: t.focus };
             let _ = store::save(&file("timer.json"), &t);
         }
+    }
+
+    /// Work out today's prayers again, and call to the one that begins now.
+    fn pray(&mut self) {
+        let offset = (self.st.now - util::now() + 30).div_euclid(60);
+        self.st.praying = Praying::of(&self.st.cfg, self.st.now, offset);
+        self.dirty |= topic::CLOCK;
+        let minute = self.st.now.div_euclid(60);
+        if self.prayed == minute {
+            return;
+        }
+        let Some(p) = &self.st.praying else { return };
+        let Some(due) = smooth_core::prayer::due(&p.times, smooth_core::date::minutes(self.st.now), self.st.cfg.prayer.remind) else { return };
+        self.prayed = minute;
+        if self.st.cfg.prayer.sound {
+            unsafe {
+                let _ = windows::Win32::System::Diagnostics::Debug::MessageBeep(MB_ICONASTERISK);
+            }
+        }
+        let (title, i) = match due {
+            Due::Now(i) => (tr("It is time for prayer"), i),
+            Due::Soon(i) => (tr("Prayer in ten minutes"), i),
+        };
+        let body = format!("{} {}", prayer_name(i), self.st.clock(p.times[i]));
+        self.say(title, &body);
     }
 
     fn timer_done(&mut self) {
@@ -2233,6 +2272,12 @@ impl App {
         }
         self.unsaved.config = true;
         self.after(Tick::Save, 400);
+        if was.groups != now.groups {
+            self.dirty |= topic::APPS | topic::VIEW;
+        }
+        if was.prayer != now.prayer || was.weather.town != now.weather.town {
+            self.pray();
+        }
         if was.look != now.look || was.general.language != now.general.language {
             if was.look.font != now.look.font {
                 crate::typeface::choose(&self.gfx, &now.look.font);

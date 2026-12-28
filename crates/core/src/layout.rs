@@ -1,4 +1,4 @@
-//! Where the islands go: side by side, the whole row in the middle of the screen.
+//! Where the islands go: side by side, the pill in the middle of the screen.
 
 use crate::{rect, Rect};
 
@@ -23,6 +23,21 @@ pub fn row<K: Copy>(items: &[Item<K>], width: f32, gap: f32) -> Vec<Placed<K>> {
     for i in items {
         out.push(Placed { kind: i.kind, x, w: i.w });
         x += i.w + gap;
+    }
+    out
+}
+
+/// A row with `anchor` in the middle of the screen, so it and what opens from it stay there. A side too long for
+/// its half pushes the row over, no further than it must.
+pub fn row_around<K: Copy + PartialEq>(items: &[Item<K>], anchor: K, width: f32, gap: f32, margin: f32) -> Vec<Placed<K>> {
+    let mut out = row(items, width, gap);
+    let (Some(first), Some(last), Some(a)) = (out.first().copied(), out.last().copied(), out.iter().find(|p| p.kind == anchor).copied()) else { return out };
+    let (low, high) = (margin - first.x, width - margin - last.x - last.w);
+    if low <= high {
+        let by = (width / 2.0 - a.x - a.w / 2.0).round().clamp(low, high);
+        for p in &mut out {
+            p.x += by;
+        }
     }
     out
 }
@@ -154,6 +169,20 @@ mod tests {
             assert!(even(&p) && p.len() == items.len(), "{p:?}");
             assert!((p[0].x - (1920.0 - last.x - last.w)).abs() <= 1.0, "{p:?}");
         }
+    }
+    #[test]
+    fn the_anchor_takes_the_middle_while_both_sides_fit() {
+        let mid = |p: &[Placed<char>]| p.iter().find(|p| p.kind == 'p').map(|p| p.x + p.w / 2.0).unwrap();
+        let items = [it('s', 300.0), it('p', 200.0), it('a', 600.0)];
+        assert_eq!(mid(&row_around(&items, 'p', 1920.0, 8.0, 8.0)), 960.0);
+        // One side too long for its half: the row moves only as far as it must.
+        let items = [it('p', 200.0), it('a', 1000.0)];
+        let p = row_around(&items, 'p', 1920.0, 8.0, 8.0);
+        assert_eq!(p[1].x + p[1].w, 1912.0);
+        // Longer than the screen, or no anchor: centred as a whole.
+        let items = [it('p', 200.0), it('a', 2000.0)];
+        assert_eq!(row_around(&items, 'p', 1920.0, 8.0, 8.0), row(&items, 1920.0, 8.0));
+        assert_eq!(row_around(&items, 'z', 1920.0, 8.0, 8.0), row(&items, 1920.0, 8.0));
     }
     #[test]
     fn neighbours_step_back_from_the_one_that_grows() {

@@ -9,7 +9,7 @@ license.workspace = true
 repository.workspace = true
 
 [[bin]]
-name = "birdbar"
+name = "vf9bar"
 path = "src/main.rs"
 
 [dependencies]

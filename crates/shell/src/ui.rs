@@ -470,25 +470,18 @@ impl Sprite {
     }
 }
 
-/// How much of each pixel the BlackBird logo covers, row by row, and its lower wing alone.
-const SHAPE: &[u8] = include_bytes!("../res/bird.a8");
-const WING: &[u8] = include_bytes!("../res/wing.a8");
+/// How much of each pixel the VF9 logo covers, row by row. The part that takes the colours is all of it.
+const SHAPE: &[u8] = include_bytes!("../res/mark.a8");
+const WING: &[u8] = include_bytes!("../res/mark.a8");
 const SIDE: u32 = 128;
 
-/// The mark of the program: the BlackBird logo, in one colour.
-pub fn bird(p: &Painter, col: Color, r: Rect) {
+/// The mark of the program: the VF9 logo, in one colour.
+pub fn logo(p: &Painter, col: Color, r: Rect) {
     mark(p, col, None, r);
 }
-/// The colours of the lower wing, as the brand has them: those of BlackBirdG next to a warm accent, those of
-/// BlackBird Tech otherwise.
+/// The colours of the open mark: the VF9 blues, whatever the accent.
 fn wing(c: &Palette) -> [Color; 3] {
-    let (hue, much, _) = c.accent.hsl();
-    let of = |dark: [u32; 3], light: [u32; 3]| if c.dark { dark } else { light }.map(smooth_core::color::rgb);
-    match hue {
-        _ if much < 0.12 => of([0x2f7bff, 0x3ea0ff, 0x7cc4ff], [0x1f63d6, 0x2f7bff, 0x3ea0ff]),
-        0.0..70.0 | 345.0.. => of([0xff7a00, 0xffa51f, 0xffd21a], [0xe85d00, 0xff8a00, 0xffb400]),
-        _ => of([0x2f7bff, 0x3ea0ff, 0x7cc4ff], [0x1f63d6, 0x2f7bff, 0x3ea0ff]),
-    }
+    if c.dark { [0x2f7bff, 0x3ea0ff, 0x7cc4ff] } else { [0x0f2f6b, 0x1f63d6, 0x2f8cff] }.map(smooth_core::color::rgb)
 }
 /// Made anew each time: that takes a moment, happens rarely, and nothing on the graphics device is left over when the program ends.
 fn mark(p: &Painter, col: Color, wing: Option<[Color; 3]>, r: Rect) {
@@ -574,10 +567,8 @@ mod tests {
         assert_eq!((o.caret, o.edits[0].1), (Some(r), r));
     }
     #[test]
-    fn the_wing_has_the_colours_of_the_closest_brand() {
-        let first = |hex: u32, dark| wing(&Palette::new(dark, smooth_core::color::rgb(hex), 0.6))[0];
-        let is = smooth_core::color::rgb;
-        assert_eq!([0x3ea0ff, 0xffa51f, 0x8a4dff, 0x4ade80].map(|c| first(c, true)), [0x2f7bff, 0xff7a00, 0x2f7bff, 0x2f7bff].map(is));
-        assert_eq!(first(0xffa51f, false), is(0xe85d00), "light ground has its own");
+    fn the_open_mark_is_blue_under_any_accent() {
+        let first = |hex: u32| wing(&Palette::new(true, smooth_core::color::rgb(hex), 0.6))[0];
+        assert_eq!([0x3ea0ff, 0xffa51f, 0x4ade80].map(first), [0x2f7bff; 3].map(smooth_core::color::rgb));
     }
 }

@@ -558,9 +558,9 @@ pub fn start(post: Post<Event>) {
         let _ = CreateWindowExW(Default::default(), w!("Static"), None, WS_CHILD, 0, 0, 0, 0, Some(h), None, Some(hi.into()), None);
         // Programs running as administrator are allowed to talk to us, and so are the ones below.
         let _ = ChangeWindowMessageFilterEx(h, WM_COPYDATA, MSGFLT_ALLOW, None);
-        let tasks = WNDCLASSW { lpfnWndProc: Some(tasks_proc), hInstance: hi.into(), lpszClassName: w!("BirdBarTasks"), ..Default::default() };
+        let tasks = WNDCLASSW { lpfnWndProc: Some(tasks_proc), hInstance: hi.into(), lpszClassName: w!("VF9BarTasks"), ..Default::default() };
         RegisterClassW(&tasks);
-        let tasks = CreateWindowExW(Default::default(), w!("BirdBarTasks"), None, Default::default(), 0, 0, 0, 0, Some(HWND_MESSAGE), None, Some(hi.into()), None).ok();
+        let tasks = CreateWindowExW(Default::default(), w!("VF9BarTasks"), None, Default::default(), 0, 0, 0, 0, Some(HWND_MESSAGE), None, Some(hi.into()), None).ok();
         if let Some(t) = tasks.or_else(real_tasks) {
             let _ = SetPropW(h, TASKS, Some(HANDLE(t.0)));
         }
@@ -577,7 +577,7 @@ pub fn start(post: Post<Event>) {
         if let Some(t) = tasks {
             let _ = DestroyWindow(t);
         }
-        let _ = UnregisterClassW(w!("BirdBarTasks"), Some(hi.into()));
+        let _ = UnregisterClassW(w!("VF9BarTasks"), Some(hi.into()));
         WINDOW.store(0, Relaxed);
         let _ = UnregisterClassW(w!("Shell_TrayWnd"), Some(hi.into()));
     });

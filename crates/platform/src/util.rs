@@ -35,9 +35,9 @@ pub fn take(p: PWSTR) -> String {
     }
 }
 
-/// `%LOCALAPPDATA%\Smooth`, or `BIRDBAR_HOME` for tests and portable use.
+/// `%LOCALAPPDATA%\Smooth`, or `VF9BAR_HOME` for tests and portable use.
 pub fn data_dir() -> PathBuf {
-    if let Some(p) = std::env::var_os("BIRDBAR_HOME") {
+    if let Some(p) = std::env::var_os("VF9BAR_HOME") {
         return p.into();
     }
     let base = std::env::var_os("LOCALAPPDATA").map(PathBuf::from).unwrap_or_else(std::env::temp_dir);
@@ -59,6 +59,17 @@ pub fn to_local(utc: i64) -> i64 {
         }
         ((out.dwHighDateTime as u64) << 32 | out.dwLowDateTime as u64) as i64 / 10_000_000 - EPOCH
     }
+}
+/// Year, month and day of the Umm al-Qura calendar.
+pub fn hijri(year: i32, month: u8, day: u8) -> Option<(i32, u8, u8)> {
+    use windows::Globalization::{Calendar, CalendarIdentifiers};
+    let c = Calendar::new().ok()?;
+    c.ChangeCalendarSystem(&CalendarIdentifiers::Gregorian().ok()?).ok()?;
+    c.SetYear(year).ok()?;
+    c.SetMonth(month.into()).ok()?;
+    c.SetDay(day.into()).ok()?;
+    c.ChangeCalendarSystem(&CalendarIdentifiers::UmAlQura().ok()?).ok()?;
+    Some((c.Year().ok()?, c.Month().ok()? as u8, c.Day().ok()? as u8))
 }
 pub fn local_now() -> i64 {
     to_local(now())
@@ -398,5 +409,13 @@ mod tests {
     #[test]
     fn sums() {
         assert_eq!(super::sha256(b"abc"), "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+    }
+}
+
+#[cfg(test)]
+mod hijri_tests {
+    #[test]
+    fn ramadan_1447_is_in_march_2026() {
+        assert_eq!(super::hijri(2026, 3, 15).map(|h| (h.0, h.1)), Some((1447, 9)));
     }
 }

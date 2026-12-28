@@ -127,7 +127,7 @@ pub fn text_cursor(on: bool) {
 }
 
 fn call_message() -> u32 {
-    unsafe { RegisterWindowMessageW(w!("BirdBarCall")) }
+    unsafe { RegisterWindowMessageW(w!("VF9BarCall")) }
 }
 
 unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -288,8 +288,8 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
     }
 }
 
-pub const CLASS: PCWSTR = w!("BirdBar");
-const HOST: PCWSTR = w!("BirdBarHost");
+pub const CLASS: PCWSTR = w!("VF9Bar");
+const HOST: PCWSTR = w!("VF9BarHost");
 
 pub fn register() -> Result<()> {
     unsafe {

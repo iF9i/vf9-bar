@@ -9,6 +9,7 @@ pub mod feeds;
 pub mod i18n;
 pub mod ics;
 pub mod layout;
+pub mod prayer;
 pub mod looks;
 pub mod quickadd;
 pub mod release;
@@ -24,4 +25,4 @@ pub mod tray_menu;
 pub use smooth_shapes::{color, geom, rect, Rect};
 
 /// The one place the product name lives.
-pub const APP: &str = "BirdBar";
+pub const APP: &str = "VF9 Bar";

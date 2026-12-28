@@ -1,4 +1,4 @@
-//! The first run: three short questions and nothing else.
+//! The first run: a few short questions and nothing else.
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::config::{Edge, Screens, Theme};
@@ -6,20 +6,20 @@ use smooth_core::i18n::tr;
 use smooth_core::{rect, Rect};
 use std::rc::Rc;
 
-pub const SIZE: (f32, f32) = (520.0, 440.0);
+pub const SIZE: (f32, f32) = (520.0, 560.0);
 
 pub fn draw(ui: &mut Ui, step: u8) {
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area().inset(34.0, 30.0);
     let mut foot = a.cut_bottom(40.0);
-    for i in 0..3u8 {
+    for i in 0..4u8 {
         let on = i == step;
         ui.p.fill(rect(foot.x + i as f32 * 14.0 + if i > step { 14.0 } else { 0.0 }, foot.cy() - 3.5, if on { 21.0 } else { 7.0 }, 7.0), 3.5, if on { c.accent } else { c.track });
     }
     let next = foot.cut_right(140.0);
     match step {
         0 => {
-            bird(ui.p, c.text, rect(a.x, a.y, 44.0, 44.0));
+            logo(ui.p, c.text, rect(a.x, a.y, 44.0, 44.0));
             // Each in its own words, for whoever cannot read the rest.
             let now = smooth_core::i18n::language_code();
             ui.segments(rect(a.right() - 250.0, a.y + 5.0, 250.0, 34.0), &super::settings::languages(now)[1..].iter().map(|(l, on, f)| (l.to_string(), *on, Act::Set(f.clone()))).collect::<Vec<_>>());
@@ -65,8 +65,50 @@ pub fn draw(ui: &mut Ui, step: u8) {
                 let choice = |name: &str, x: Screens| (name.to_string(), s == x, set(x));
                 ui.segments(a.cut_top(42.0), &[choice(tr("Every screen"), Screens::All), choice(tr("Other screens"), Screens::Others), choice(tr("Main screen"), Screens::Main)]);
             }
+            a.cut_top(14.0);
+            ui.text(tr("Accent"), a.cut_top(26.0), ty::SMALL, 600, c.dim);
+            super::settings::swatches(ui, a.cut_top(34.0));
+            a.cut_top(14.0);
+            let picture = a.cut_top(36.0);
+            match st.cfg.bar.icons.contains_key(super::bar::START) {
+                true => ui.button(picture, None, tr("Original icon"), Kind::Quiet, Act::ResetIcon(super::bar::START.into())),
+                false => ui.button(picture, None, tr("Start button picture"), Kind::Quiet, Act::ChooseIcon(super::bar::START.into())),
+            };
             ui.button(foot.cut_right(110.0).inset(6.0, 0.0), None, tr("Back"), Kind::Quiet, Act::Open(What::Welcome(0)));
             ui.button(next, None, tr("Continue"), Kind::Primary, Act::Open(What::Welcome(2)));
+        }
+        2 => {
+            head(ui, &mut a, tr("Prayer times"), tr("The next prayer beside the clock, and a call at its time."));
+            let on = st.cfg.prayer.on;
+            let r = a.cut_top(52.0);
+            ui.card(r);
+            ui.text(tr("Show the next prayer on the bar"), r.inset(16.0, 0.0), ty::BODY, 600, c.text);
+            ui.toggle(r, 16.0, round::CARD, on, tr("Show the next prayer on the bar"), Act::Set(Rc::new(|c| c.prayer.on ^= true)));
+            a.cut_top(16.0);
+            if on {
+                match &st.cfg.weather.town {
+                    Some(t) => {
+                        let mut r = a.cut_top(40.0);
+                        ui.button(r.cut_right(110.0), None, tr("Remove"), Kind::Quiet, Act::Set(Rc::new(|c| c.weather.town = None)));
+                        ui.text(&t.name, r, ty::HEAD, 600, c.text);
+                        ui.text(&t.region, a.cut_top(20.0), ty::SMALL, 400, c.dim);
+                    }
+                    None => {
+                        ui.field(a.cut_top(40.0), Field::Town, tr("Search for a town"), None, ty::BODY);
+                        a.cut_top(8.0);
+                        for t in st.towns.iter().take(4) {
+                            let label = if t.region.is_empty() { t.name.clone() } else { format!("{} · {}", t.name, t.region) };
+                            ui.button(a.cut_top(36.0), None, &label, Kind::Quiet, Act::Town(t.clone()));
+                            a.cut_top(4.0);
+                        }
+                        let none = st.no_town && st.draft(Field::Town).trim().chars().count() >= 2;
+                        let note = if none { tr("No town of that name. Its English name may work.") } else { tr("Searching for a town needs the internet.") };
+                        ui.text(note, a.cut_top(22.0), ty::SMALL, 400, c.dim);
+                    }
+                }
+            }
+            ui.button(foot.cut_right(110.0).inset(6.0, 0.0), None, tr("Back"), Kind::Quiet, Act::Open(What::Welcome(1)));
+            ui.button(next, None, tr("Continue"), Kind::Primary, Act::Open(What::Welcome(3)));
         }
         _ => {
             head(ui, &mut a, tr("How deep should it go?"), tr("Everything here can be undone with one click."));
@@ -89,7 +131,7 @@ pub fn draw(ui: &mut Ui, step: u8) {
                 ui.text(s, rect(q.x, q.y + 27.0, q.w - 60.0, 18.0), ty::SMALL, 400, c.dim);
                 ui.toggle(r, pad, round::CARD, on, t, act);
             }
-            ui.button(foot.cut_right(110.0).inset(6.0, 0.0), None, tr("Back"), Kind::Quiet, Act::Open(What::Welcome(1)));
+            ui.button(foot.cut_right(110.0).inset(6.0, 0.0), None, tr("Back"), Kind::Quiet, Act::Open(What::Welcome(2)));
             ui.button(next, None, tr("Start"), Kind::Primary, Act::Close);
         }
     }

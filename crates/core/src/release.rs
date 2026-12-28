@@ -5,6 +5,8 @@ use std::fmt;
 
 /// Where releases come from.
 pub const REPO: &str = "bbirdg/BirdBar";
+/// VF9 Bar never looks for a new version: the upstream setup would replace it.
+pub const LOOKS: bool = false;
 /// The file of a release that puts the program in place.
 const FILE: &str = "BirdBar-Setup.exe";
 /// The part of the notes that begins with this heading is for those who read Arabic.

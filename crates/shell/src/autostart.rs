@@ -26,10 +26,10 @@ pub fn set(on: bool) -> Result<()> {
 
 /// The interface could not be started.
 pub fn failed(e: &Error) {
-    if std::env::var_os("BIRDBAR_TEST").is_some() {
+    if std::env::var_os("VF9BAR_TEST").is_some() {
         return eprintln!("{e}");
     }
     unsafe {
-        MessageBoxW(None, &HSTRING::from(e.message()), w!("BirdBar"), MB_OK | MB_ICONERROR);
+        MessageBoxW(None, &HSTRING::from(e.message()), w!("VF9 Bar"), MB_OK | MB_ICONERROR);
     }
 }

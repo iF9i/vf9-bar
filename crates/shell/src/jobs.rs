@@ -67,7 +67,7 @@ pub enum Msg {
     /// Its setup is here and as it was published.
     Updated(Result<PathBuf, String>),
     Wallpapers(Vec<String>),
-    ChosenIcon(String, String),
+    ChosenIcon(String, Option<String>),
     /// Colour under the pointer while picking; `true` when it was clicked.
     Picked(Option<(Color, i32, i32, bool)>),
 }
@@ -381,8 +381,6 @@ pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i
 pub fn choose_icon(link: &Link, id: String) {
     let link = link.clone();
     thread("icon", move || {
-        if let Some(p) = crate::pick::file() {
-            link.send(Msg::ChosenIcon(id, p));
-        }
+        link.send(Msg::ChosenIcon(id, crate::pick::file()));
     });
 }

@@ -14,7 +14,7 @@ pub const H: f32 = 40.0;
 pub const PILL_H: f32 = 46.0;
 pub const SLOT: f32 = 42.0;
 /// The sprite of the mark, among those of the apps.
-const START: &str = "start:";
+pub const START: &str = "start:";
 /// The line under what is in use.
 const ON: f32 = 16.0;
 /// The picture of a screenshot in the pill.
@@ -135,7 +135,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
-        Island::Status | Island::Apps | Island::Tray => None,
+        Island::Status | Island::Apps | Island::Tray | Island::Groups => None,
     }
 }
 
@@ -223,6 +223,25 @@ pub fn battery_glyph(b: &smooth_platform::power::Battery) -> char {
     }
 }
 
+/// One button for each group; nothing at all without any.
+fn groups(f: &mut Flow, st: &State) {
+    if st.cfg.groups.list.is_empty() {
+        return;
+    }
+    let c = f.c;
+    f.gap(5.0);
+    for (n, g) in st.cfg.groups.list.iter().enumerate() {
+        let w = f.sh.measure(&g.name, ty::BODY, 600, None).0.ceil() + 20.0;
+        f.add(w, |ui, r| {
+            let s = ui.spot(r.center(r.w - 2.0, 34.0), &g.name, round::SMALL, Act::OpenGroup(n));
+            s.alt = Act::Open(What::Menu(Menu::Bar));
+            s.tip = Some(g.apps.iter().map(|a| st.app_name(a)).collect::<Vec<_>>().join(", "));
+            ui.center(&g.name, r, ty::BODY, 600, c.text);
+        });
+    }
+    f.gap(5.0);
+}
+
 fn pinned_tray(st: &State) -> impl Iterator<Item = usize> + '_ {
     st.cfg.bar.tray_pins.iter().filter_map(|key| st.tray.iter().position(|t| t.available() && t.pin_key == *key))
 }
@@ -255,6 +274,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Pill => return pill(f, st),
         Island::Apps => return apps(f, st, ctx),
         Island::Tray => return tray(f, st, ctx),
+        Island::Groups => return groups(f, st),
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
         Island::Status => {
             f.gap(6.0);
@@ -305,6 +325,16 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             // Not read out every second.
             let now = smooth_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now));
             let (time, widest) = st.bar_clock();
+            if let Some(p) = &st.praying {
+                let (i, left) = smooth_core::prayer::next(&p.times, p.tomorrow_fajr, minutes(st.now));
+                let soon = left <= smooth_core::prayer::COUNTDOWN;
+                let when = if soon { tr("in {} min").replace("{}", &left.to_string()) } else { st.clock((minutes(st.now) + left).rem_euclid(1440)) };
+                chunk(f, tr("Prayer times"), format!("{} {when}", prayer_name(i)), Act::Toggle(What::Prayer), &mut |f| {
+                    f.text(prayer_name(i), ty::BODY, 400, c.dim);
+                    f.gap(6.0);
+                    f.text(&when, ty::BODY, 600, if soon { c.accent } else { c.text });
+                });
+            }
             chunk(f, tr("Home"), now, Act::Toggle(What::Home), &mut |f| {
                 f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), ty::BODY, 400, c.dim);
                 f.gap(7.0);
@@ -415,7 +445,11 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     f.add(SLOT, |ui, r| {
         let a = r.center(36.0, 32.0);
         let open = st.start_on == Some(ctx.monitor);
-        ui.out.sprites.push(Sprite { key: START.into(), r: a.center(icon, icon), draw: Drawn::Mark(open), badge: None, magnify: true });
+        // The user's own picture, or the mark of the program, which is wide and so drawn a little larger.
+        let own = st.cfg.bar.icons.get(START).and_then(|p| st.icon(p));
+        let side = if own.is_some() { icon } else { (icon * 1.3).min(36.0) };
+        let draw = own.map_or(Drawn::Mark(open), |b| Drawn::Icon(b, 1.0));
+        ui.out.sprites.push(Sprite { key: START.into(), r: a.center(side, side), draw, badge: None, magnify: true });
         if open {
             ui.out.sprites.push(underline(START, r, ON, c.accent));
         }
@@ -559,7 +593,7 @@ fn pill(f: &mut Flow, st: &State) {
             f.add(32.0, |ui, r| match smooth_core::color::Color::parse(&n.body) {
                 _ if !n.aumid.is_empty() || n.face.is_some() => ui.sender(n, r.center(34.0, 34.0)),
                 Some(picked) => ui.p.fill(r.center(30.0, 30.0), round::SMALL, picked),
-                None if n.app == smooth_core::APP => bird(ui.p, c.text, r.center(26.0, 26.0)),
+                None if n.app == smooth_core::APP => logo(ui.p, c.text, r.center(26.0, 26.0)),
                 None => ui.p.icon(g::BELL, r, 20.0, c.dim),
             });
             f.gap(13.0);

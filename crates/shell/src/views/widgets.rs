@@ -24,6 +24,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
     let max = ctx.h - 90.0;
     match w {
         What::Weather => (400.0, 376.0),
+        What::Prayer => (300.0, PAD * 2.0 + 54.0 + 5.0 * 36.0),
         What::Windows(id) => {
             let n = st.windows_on(id, ctx.monitor).len().max(1);
             let cols = n.min(4) as f32;
@@ -63,6 +64,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
     let mut a = ui.p.area().inset(PAD, PAD);
     let i = match w {
         What::Weather => return weather(ui, a),
+        What::Prayer => return prayers(ui, a),
         What::Windows(id) => return app_windows(ui, id),
         What::Carried(h) => {
             if let Some(w) = st.wins.iter().find(|w| w.hwnd == *h) {
@@ -539,5 +541,24 @@ mod tests {
         st.cfg.home.media = true;
         ctx.h = 300.0;
         assert_eq!(size(&st, ctx, &what).1, 210.0);
+    }
+}
+
+fn prayers(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let town = st.cfg.weather.town.as_ref().map_or("", |t| t.name.as_str());
+    title(ui, &mut a, tr("Prayer times"), town);
+    let Some(p) = &st.praying else { return };
+    ui.text(&p.hijri.map_or(String::new(), hijri_text), a.cut_top(18.0), ty::SMALL, 400, c.dim);
+    a.cut_top(6.0);
+    let (next, _) = smooth_core::prayer::next(&p.times, p.tomorrow_fajr, smooth_core::date::minutes(st.now));
+    for (i, t) in p.times.iter().enumerate() {
+        let r = a.cut_top(36.0).inset(0.0, 2.0);
+        if i == next {
+            ui.card(r);
+        }
+        let mut q = r.inset(12.0, 0.0);
+        ui.right(&st.clock(*t), q.cut_right(100.0), ty::BODY, 600, if i == next { c.accent } else { c.text });
+        ui.text(prayer_name(i), q, ty::BODY, if i == next { 600 } else { 400 }, c.text);
     }
 }

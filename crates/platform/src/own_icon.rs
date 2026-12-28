@@ -70,7 +70,7 @@ pub fn stop() {
 unsafe fn window() -> Result<HWND> {
     unsafe {
         let hi = GetModuleHandleW(None)?;
-        let name = w!("BirdBarIcon");
+        let name = w!("VF9BarIcon");
         // It is there already the second time.
         RegisterClassW(&WNDCLASSW { lpfnWndProc: Some(proc), hInstance: hi.into(), lpszClassName: name, ..Default::default() });
         CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, name, &HSTRING::from(smooth_core::APP), WS_POPUP, 0, 0, 0, 0, None, None, Some(hi.into()), None)

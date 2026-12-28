@@ -1,20 +1,18 @@
-﻿; The setup of BirdBar, made with Inno Setup 6. Build the program first, then: installer\build.ps1
+﻿; The setup of VF9 Bar, made with Inno Setup 6. Build the program first, then: installer\build.ps1
 ; For the current user only, so no administrator rights are needed.
 #ifndef Exe
-  #define Exe "..\target\release\birdbar.exe"
+  #define Exe "..\target\release\vf9bar.exe"
 #endif
 #define Version GetVersionNumbersString(Exe)
 #define Short Copy(Version, 1, RPos(".", Version) - 1)
 
 [Setup]
-AppId={{6B0E6E0B-6C0C-4B7C-9A53-4D1B0B1DBA12}
-AppName=BirdBar
+AppId={{2440D0C8-A404-4750-9BE7-142E2303C125}
+AppName=VF9 Bar
 AppVersion={#Short}
-AppPublisher=BlackBird
-AppPublisherURL=https://github.com/bbirdg/BirdBar
-AppSupportURL=https://github.com/bbirdg/BirdBar/issues
+AppPublisher=VF9
 VersionInfoVersion={#Version}
-DefaultDirName={autopf}\BirdBar
+DefaultDirName={autopf}\VF9 Bar
 DisableProgramGroupPage=yes
 DisableDirPage=auto
 PrivilegesRequired=lowest
@@ -22,10 +20,10 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0.22000
 OutputDir=..\target\setup
-OutputBaseFilename=BirdBar-Setup-{#Short}
-SetupIconFile=..\crates\shell\res\birdbar.ico
-UninstallDisplayIcon={app}\birdbar.exe
-UninstallDisplayName=BirdBar
+OutputBaseFilename=VF9Bar-Setup-{#Short}
+SetupIconFile=..\crates\shell\res\vf9bar.ico
+UninstallDisplayIcon={app}\vf9bar.exe
+UninstallDisplayName=VF9 Bar
 WizardStyle=modern dynamic
 Compression=lzma2
 SolidCompression=yes
@@ -41,34 +39,35 @@ Name: "ar"; MessagesFile: "compiler:Languages\Arabic.isl"
 Name: "pl"; MessagesFile: "compiler:Languages\Polish.isl"
 
 [CustomMessages]
-en.Busy=BirdBar is still running. Close it (right-click the bar, Quit) and try again.
-ar.Busy=ما زال BirdBar يعمل. أغلقه (انقر بالزر الأيمن على الشريط ثم إنهاء) وحاول من جديد.
-pl.Busy=BirdBar nadal działa. Zamknij go (prawy przycisk na pasku, Zakończ) i spróbuj ponownie.
-en.DropData=Delete your BirdBar settings, notes and clipboard list too?
-ar.DropData=هل تريد أيضًا حذف إعدادات BirdBar وملاحظاتك وقائمة الحافظة؟
-pl.DropData=Usunąć też ustawienia BirdBar, notatki i listę schowka?
+en.Busy=VF9 Bar is still running. Close it (right-click the bar, Quit) and try again.
+ar.Busy=ما زال VF9 Bar يعمل. أغلقه (انقر بالزر الأيمن على الشريط ثم إنهاء) وحاول من جديد.
+pl.Busy=VF9 Bar nadal działa. Zamknij go (prawy przycisk na pasku, Zakończ) i spróbuj ponownie.
+en.DropData=Delete your VF9 Bar settings, notes and clipboard list too?
+ar.DropData=هل تريد أيضًا حذف إعدادات VF9 Bar وملاحظاتك وقائمة الحافظة؟
+pl.DropData=Usunąć też ustawienia VF9 Bar, notatki i listę schowka?
 
-en.Autostart=Start BirdBar with Windows
-ar.Autostart=تشغيل BirdBar مع Windows
-pl.Autostart=Uruchamiaj BirdBar razem z Windows
+en.Autostart=Start VF9 Bar with Windows
+ar.Autostart=تشغيل VF9 Bar مع Windows
+pl.Autostart=Uruchamiaj VF9 Bar razem z Windows
 
 [Tasks]
 ; Asked once. Later it is a switch in the settings of the program, which a new version leaves as it is.
 Name: autostart; Description: "{cm:Autostart}"; Check: Fresh
 
 [Files]
-Source: "{#Exe}"; DestDir: "{app}"; DestName: "birdbar.exe"; Flags: ignoreversion
+Source: "{#Exe}"; DestDir: "{app}"; DestName: "vf9bar.exe"; Flags: ignoreversion
+Source: "..\target\VF9Bar-source.zip"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
 Source: "..\crates\shell\res\fonts\OFL-*.txt"; DestDir: "{app}\fonts"; Flags: ignoreversion
 
 [Icons]
-Name: "{autoprograms}\BirdBar"; Filename: "{app}\birdbar.exe"; WorkingDir: "{app}"
+Name: "{autoprograms}\VF9 Bar"; Filename: "{app}\vf9bar.exe"; WorkingDir: "{app}"
 
 [Registry]
-Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "BirdBar"; ValueData: """{app}\birdbar.exe"""; Tasks: autostart
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "VF9 Bar"; ValueData: """{app}\vf9bar.exe"""; Tasks: autostart
 
 [Run]
-Filename: "{app}\birdbar.exe"; Description: "{cm:LaunchProgram,BirdBar}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\vf9bar.exe"; Description: "{cm:LaunchProgram,VF9 Bar}"; Flags: nowait postinstall skipifsilent
 
 [Code]
 var
@@ -87,7 +86,7 @@ end;
 
 function InitializeSetup(): Boolean;
 begin
-  First := not RegKeyExists(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{6B0E6E0B-6C0C-4B7C-9A53-4D1B0B1DBA12}_is1');
+  First := not RegKeyExists(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{2440D0C8-A404-4750-9BE7-142E2303C125}_is1');
   Result := True;
 end;
 
@@ -111,7 +110,7 @@ var
   Exe: String;
   Code, I: Integer;
 begin
-  Exe := ExpandConstant('{app}\birdbar.exe');
+  Exe := ExpandConstant('{app}\vf9bar.exe');
   Result := True;
   if not FileExists(Exe) then
     Exit;
@@ -135,8 +134,8 @@ var
 begin
   { A copy that was only downloaded may run from elsewhere. The new one could not start next to it. }
   if (Step = ssPostInstall) and First then
-    Exec(ExpandConstant('{app}\birdbar.exe'), '--quit', '', SW_HIDE, ewWaitUntilTerminated, Code);
-  Dir := ExpandConstant('{localappdata}\BirdBar');
+    Exec(ExpandConstant('{app}\vf9bar.exe'), '--quit', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  Dir := ExpandConstant('{localappdata}\VF9 Bar');
   if (Step = ssPostInstall) and First and not FileExists(Dir + '\config.toml') and ForceDirectories(Dir) then
     SaveStringToFile(Dir + '\config.toml', '[general]' + #10 + 'language = "' + ActiveLanguage() + '"' + #10, False);
 end;
@@ -150,7 +149,7 @@ begin
     for I := 1 to 50 do
     begin
       { The window of a running copy that hears about the system. }
-      if FindWindowByClassName('BirdBarHost') <> 0 then
+      if FindWindowByClassName('VF9BarHost') <> 0 then
         Exit;
       Sleep(200);
     end;
@@ -166,7 +165,7 @@ var
 begin
   if not (Updating() and Begun) then
     Exit;
-  Exe := ExpandConstant('{app}\birdbar.exe');
+  Exe := ExpandConstant('{app}\vf9bar.exe');
   { Whoever looks for viruses may be reading it. After a while it is started anyway: next to a running copy it does no harm. }
   for I := 1 to 50 do
   begin
@@ -195,7 +194,7 @@ begin
   if Result then
   begin
     { If the program and its helper were both ended by force, nobody has given the Windows taskbar back yet. }
-    Exe := ExpandConstant('{app}\birdbar.exe');
+    Exe := ExpandConstant('{app}\vf9bar.exe');
     if FileExists(Exe) and Exec(Exe, '--restore', '', SW_HIDE, ewNoWait, Code) then
       for I := 1 to 50 do
       begin
@@ -213,14 +212,14 @@ begin
   if Step <> usPostUninstall then
     Exit;
   { Set by the program when "Start with Windows" is on. }
-  RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'BirdBar');
-  RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run', 'BirdBar');
+  RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'VF9 Bar');
+  RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run', 'VF9 Bar');
   { Notes of the program to itself, and copies of what is elsewhere. }
-  DeleteFile(ExpandConstant('{localappdata}\BirdBar\update.json'));
-  DeleteFile(ExpandConstant('{localappdata}\BirdBar\crash.txt'));
-  DelTree(ExpandConstant('{localappdata}\BirdBar\update'), True, True, True);
-  DelTree(ExpandConstant('{localappdata}\BirdBar\calendars'), True, True, True);
-  if DirExists(ExpandConstant('{localappdata}\BirdBar')) then
+  DeleteFile(ExpandConstant('{localappdata}\VF9 Bar\update.json'));
+  DeleteFile(ExpandConstant('{localappdata}\VF9 Bar\crash.txt'));
+  DelTree(ExpandConstant('{localappdata}\VF9 Bar\update'), True, True, True);
+  DelTree(ExpandConstant('{localappdata}\VF9 Bar\calendars'), True, True, True);
+  if DirExists(ExpandConstant('{localappdata}\VF9 Bar')) then
     if SuppressibleMsgBox(CustomMessage('DropData'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES then
-      DelTree(ExpandConstant('{localappdata}\BirdBar'), True, True, True);
+      DelTree(ExpandConstant('{localappdata}\VF9 Bar'), True, True, True);
 end;

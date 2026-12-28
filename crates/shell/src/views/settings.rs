@@ -35,7 +35,7 @@ pub fn draw(ui: &mut Ui, p: Page) {
     let mut nav = a.cut_left(NAV).inset(12.0, 14.0);
     let mut top = nav.cut_top(46.0);
     top.cut_left(8.0);
-    bird(ui.p, c.text, top.cut_left(22.0).center(22.0, 22.0));
+    logo(ui.p, c.text, top.cut_left(22.0).center(22.0, 22.0));
     top.cut_left(10.0);
     ui.text(smooth_core::APP, top, ty::HEAD, 600, c.text);
     nav.cut_top(6.0);
@@ -139,6 +139,14 @@ impl List<'_, '_, '_> {
                 [title, sub].iter().filter(|s| !s.is_empty()).map(|s| s.to_string()).collect::<Vec<_>>().join(", ");
         }
     }
+    /// A figure with a button on each side of it.
+    fn step(&mut self, title: &str, sub: &str, value: &str, less: Act, more: Act) {
+        let Some(q) = self.row(title, sub, 132.0) else { return };
+        let at = |x: f32, w: f32| rect(q.right() - 132.0 + x, q.cy() - 16.0, w, 32.0);
+        self.ui.button(at(0.0, 36.0), None, "−", Kind::Normal, less).detail = title.into();
+        self.ui.center(value, at(36.0, 60.0), ty::BODY, 600, self.ui.c.text);
+        self.ui.button(at(96.0, 36.0), None, "+", Kind::Normal, more).detail = title.into();
+    }
     fn field(&mut self, title: &str, sub: &str, f: Field, hint: &str) {
         let w = (self.a.w - 2.0 * ROW_PAD) * 0.36;
         if let Some(q) = self.row(title, sub, w) {
@@ -178,6 +186,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::ScreenTime => tr("Screen time"),
         Island::Wallpaper => tr("Wallpaper"),
         Island::ShowDesktop => tr("Show desktop"),
+        Island::Groups => tr("Groups"),
     }
 }
 
@@ -212,6 +221,11 @@ fn rows(l: &mut List, p: Page) {
             }
             l.toggle(tr("Shadows"), tr("Soft shadows behind the bar and panels"), cfg.look.shadows, |c| c.look.shadows ^= true);
             accent(l);
+            l.field(tr("Any other colour"), tr("Type it like #1f63d6 and press Enter"), Field::Accent, "#1f63d6");
+            match cfg.bar.icons.contains_key(super::bar::START) {
+                true => l.button(tr("Start button picture"), tr("Your own picture"), tr("Original icon"), Act::ResetIcon(super::bar::START.into())),
+                false => l.button(tr("Start button picture"), "", tr("Change icon…"), Act::ChooseIcon(super::bar::START.into())),
+            }
             l.field(tr("Typeface"), tr("Name of an installed font; empty for the system one"), Field::Font, tr("Like Windows"));
             l.section(tr("Motion"));
             l.pick(tr("Character"), "", picks!(cfg.look.style, look.style; tr("Springy") => MotionStyle::Springy, tr("Calm") => MotionStyle::Calm));
@@ -251,6 +265,16 @@ fn rows(l: &mut List, p: Page) {
                 Hide::Always => l.note(tr("The pill still comes out for notifications and the volume.")),
             }
             l.toggle(tr("Dim over windows"), tr("Over the window you use. Clicks go through it, a double click brings it back"), cfg.bar.dim, |c| c.bar.dim ^= true);
+            l.section(tr("Groups"));
+            for (n, g) in cfg.groups.list.iter().enumerate() {
+                let apps = g.apps.iter().map(|a| st.app_name(a)).collect::<Vec<_>>().join(", ");
+                l.button(&g.name, &apps, tr("Remove"), Act::Set(Rc::new(move |c| {
+                    if n < c.groups.list.len() {
+                        c.groups.list.remove(n);
+                    }
+                })));
+            }
+            l.field(tr("Keep what is open now"), tr("Open your programs, type a name, press Enter"), Field::Group, tr("Work, games…"));
             l.section(tr("Islands"));
             l.note(tr("Drag islands along the bar to arrange them."));
             // Windows keeps them together with the main taskbar.
@@ -383,6 +407,24 @@ fn rows(l: &mut List, p: Page) {
                 }
             }
             l.pick(tr("Units"), "", picks!(cfg.weather.units, weather.units; "°C" => Units::Celsius, "°F" => Units::Fahrenheit));
+            l.section(tr("Prayer times"));
+            l.toggle(tr("Show the next prayer on the bar"), tr("Umm al-Qura, worked out on this PC for the town above"), cfg.prayer.on, |c| c.prayer.on ^= true);
+            if cfg.prayer.on {
+                if cfg.weather.town.is_none() {
+                    l.note(tr("Choose a town above to see the times."));
+                } else if l.ui.st.praying.is_none() {
+                    l.note(tr("This method has no times for this town today: it is too far north or south."));
+                }
+                l.toggle(tr("Remind me ten minutes before"), "", cfg.prayer.remind, |c| c.prayer.remind ^= true);
+                l.toggle(tr("Play a short sound"), "", cfg.prayer.sound, |c| c.prayer.sound ^= true);
+                l.note(tr("Adjust the minutes to match the call to prayer you hear."));
+                for (i, by) in cfg.prayer.adjust.into_iter().enumerate() {
+                    let time = l.ui.st.praying.as_ref().map_or(String::new(), |p| l.ui.st.clock(p.times[i]));
+                    let shift = |d: i64| Act::Set(Rc::new(move |c| c.prayer.adjust[i] += d));
+                    let value = if by > 0 { format!("+{by}") } else { by.to_string() };
+                    l.step(prayer_name(i), &time, &value, shift(-1), shift(1));
+                }
+            }
             l.section(tr("Calendars"));
             for (i, u) in cfg.feeds.calendars.iter().enumerate() {
                 l.button(
@@ -403,24 +445,28 @@ fn rows(l: &mut List, p: Page) {
             l.note(tr("There is no account and no tracking. Notes, clipboard and screen time live in one folder on this PC and are never sent anywhere."));
             l.toggle(tr("Remember what I copy"), tr("Kept encrypted. Switching it off deletes what is not pinned"), cfg.feeds.clipboard, |c| c.feeds.clipboard ^= true);
             l.section(tr("What goes online"));
-            l.note(tr("GitHub is asked for new versions, unless you switch that off. The rest only if you switch it on: weather (Open-Meteo) and calendars at the addresses you add. Web searches open in your browser."));
+            l.note(tr("Nothing goes online unless you switch it on: weather (Open-Meteo) and calendars at the addresses you add. Web searches open in your browser."));
             l.button(tr("Your data"), "", tr("Open folder"), Act::Url(smooth_platform::util::data_dir().to_string_lossy().into_owned()));
         }
         Page::About => {
             l.section(smooth_core::APP);
-            let u = &st.update;
-            let title = format!("{} {}", tr("Version"), Version::own());
-            let last = || u.looked.map_or(String::new(), |t| tr("looked at {}").replace("{}", &st.clock(minutes(t))));
-            match (&u.stage, u.newer()) {
-                (Stage::Fetching(_) | Stage::Ready, _) => drop(l.row(&title, tr("Fetching the new version"), 0.0)),
-                (_, Some(r)) => l.button(&title, &tr("BirdBar {} is here").replace("{}", &r.version.to_string()), tr("See what is new"), Act::Open(What::Update)),
-                (Stage::Looking, _) => drop(l.row(&title, tr("Looking for a new version…"), 0.0)),
-                (Stage::Failed(e), _) => l.button(&title, e, tr("Look again"), Act::LookForUpdate),
-                (Stage::Rest, None) if u.looked.is_some() => l.button(&title, &format!("{} · {}", tr("This is the newest version"), last()), tr("Look again"), Act::LookForUpdate),
-                (Stage::Rest, None) => l.button(&title, "", tr("Look for a new one"), Act::LookForUpdate),
+            if smooth_core::release::LOOKS {
+                let u = &st.update;
+                let title = format!("{} {}", tr("Version"), Version::own());
+                let last = || u.looked.map_or(String::new(), |t| tr("looked at {}").replace("{}", &st.clock(minutes(t))));
+                match (&u.stage, u.newer()) {
+                    (Stage::Fetching(_) | Stage::Ready, _) => drop(l.row(&title, tr("Fetching the new version"), 0.0)),
+                    (_, Some(r)) => l.button(&title, &tr("VF9 Bar {} is here").replace("{}", &r.version.to_string()), tr("See what is new"), Act::Open(What::Update)),
+                    (Stage::Looking, _) => drop(l.row(&title, tr("Looking for a new version…"), 0.0)),
+                    (Stage::Failed(e), _) => l.button(&title, e, tr("Look again"), Act::LookForUpdate),
+                    (Stage::Rest, None) if u.looked.is_some() => l.button(&title, &format!("{} · {}", tr("This is the newest version"), last()), tr("Look again"), Act::LookForUpdate),
+                    (Stage::Rest, None) => l.button(&title, "", tr("Look for a new one"), Act::LookForUpdate),
+                }
+                l.toggle(tr("Look for new versions"), tr("Asks GitHub once a day; nothing is installed by itself"), cfg.general.updates, |c| c.general.updates ^= true);
+            } else {
+                l.row(&format!("{} {}", tr("Version"), Version::own()), "", 0.0);
             }
-            l.toggle(tr("Look for new versions"), tr("Asks GitHub once a day; nothing is installed by itself"), cfg.general.updates, |c| c.general.updates ^= true);
-            l.note(tr("Made from Smooth 0.6.0 by fursonek and contributors"));
+            l.note(tr("Made from BirdBar 1.3.0 and Smooth 0.6.0 by fursonek and contributors"));
             l.note(tr("Free software under the GPL 3.0 licence. An independent project, not connected with Microsoft."));
             l.button(tr("Quit"), tr("The Windows taskbar comes back at once"), tr("Quit"), Act::Quit);
         }
@@ -435,11 +481,16 @@ pub fn languages(now: &str) -> Vec<Pick<'static>> {
 }
 
 fn accent(l: &mut List) {
-    let st = l.ui.st;
+    let Some(q) = l.row(tr("Accent"), tr("Automatic follows the wallpaper"), 352.0) else { return };
+    swatches(l.ui, q);
+}
+
+/// The ready colours, filling `q` from the right.
+pub fn swatches(ui: &mut Ui, q: Rect) {
+    let st = ui.st;
     let cur = st.cfg.look.accent.clone();
-    let Some(q) = l.row(tr("Accent"), tr("Automatic follows the wallpaper"), 321.0) else { return };
-    let c = l.ui.c;
-    let choices = ["", "windows", "#7aa2f7", "#a78bfa", "#f472b6", "#fb7185", "#fb923c", "#facc15", "#4ade80", "#2dd4bf"];
+    let c = ui.c;
+    let choices = ["", "windows", "#1f63d6", "#7aa2f7", "#a78bfa", "#f472b6", "#fb7185", "#fb923c", "#facc15", "#4ade80", "#2dd4bf"];
     let mut x = q.right();
     for hex in choices.iter().rev() {
         let r = rect(x - 28.0, q.cy() - 13.0, 26.0, 26.0);
@@ -451,12 +502,12 @@ fn accent(l: &mut List) {
         };
         let own = st.look.accent.filter(|_| *hex == "windows").map(|c| smooth_core::color::readable(smooth_core::color::rgb(c)));
         let col = own.or(smooth_core::color::Color::parse(hex)).unwrap_or(st.accent);
-        l.ui.p.circle(r.cx(), r.cy(), 10.0, col);
+        ui.p.circle(r.cx(), r.cy(), 10.0, col);
         if !letter.is_empty() {
-            l.ui.center(letter, r, ty::CAPTION, 600, smooth_core::color::rgb(0x101014));
+            ui.center(letter, r, ty::CAPTION, 600, smooth_core::color::rgb(0x101014));
         }
         if *hex == cur {
-            l.ui.p.ring(r.cx(), r.cy(), 12.6, 1.8, 1.0, c.text, c.text);
+            ui.p.ring(r.cx(), r.cy(), 12.6, 1.8, 1.0, c.text, c.text);
         }
         let v = hex.to_string();
         let name = match *hex {
@@ -464,7 +515,7 @@ fn accent(l: &mut List) {
             "windows" => tr("As in Windows"),
             _ => hex,
         };
-        l.ui.spot(r, name, 13.0, Act::Set(Rc::new(move |c| c.look.accent = v.clone()))).role = Role::Radio(*hex == cur);
+        ui.spot(r, name, 13.0, Act::Set(Rc::new(move |c| c.look.accent = v.clone()))).role = Role::Radio(*hex == cur);
     }
 }
 

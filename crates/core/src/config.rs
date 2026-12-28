@@ -88,6 +88,8 @@ pub enum Island {
     Wallpaper,
     Tray,
     ShowDesktop,
+    /// The user's sets of apps, one button each.
+    Groups,
 }
 
 impl Island {
@@ -104,6 +106,7 @@ impl Island {
         Island::Wallpaper,
         Island::Tray,
         Island::ShowDesktop,
+        Island::Groups,
     ];
     /// The pill and the apps are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
@@ -127,6 +130,46 @@ pub struct Config {
     pub alerts: Alerts,
     pub games: Games,
     pub feeds: Feeds,
+    pub prayer: Prayer,
+    pub groups: Groups,
+}
+
+/// Apps that are opened together.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Group {
+    pub name: String,
+    pub apps: Vec<String>,
+}
+
+impl Group {
+    pub const MOST: usize = 6;
+    /// Those of its apps that have no window yet.
+    pub fn missing(&self, open: &[String]) -> Vec<String> {
+        self.apps.iter().filter(|a| !open.contains(a)).cloned().collect()
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Groups {
+    pub list: Vec<Group>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Prayer {
+    pub on: bool,
+    /// Also ten minutes before.
+    pub remind: bool,
+    pub sound: bool,
+    /// Minutes added to each of the five prayers.
+    pub adjust: [i64; 5],
+}
+impl Default for Prayer {
+    fn default() -> Self {
+        Self { on: false, remind: false, sound: true, adjust: [0; 5] }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -289,7 +332,7 @@ impl Default for General {
             clock: Clock::Auto,
             seconds: false,
             week_starts_monday: true,
-            updates: true,
+            updates: crate::release::LOOKS,
             welcomed: false,
         }
     }
@@ -302,7 +345,7 @@ impl Default for Look {
             tint: 0.62,
             shadows: true,
             accent: "#3ea0ff".into(),
-            font: "BlackBird Sans".into(),
+            font: "VF9 Brand Sans".into(),
             style: MotionStyle::Springy,
             speed: MotionSpeed::Normal,
             marquee: true,
@@ -397,6 +440,8 @@ impl Config {
             alerts: section(&t, "alerts"),
             games: section(&t, "games"),
             feeds: section(&t, "feeds"),
+            prayer: section(&t, "prayer"),
+            groups: section(&t, "groups"),
         };
         c.repair();
         c
@@ -423,6 +468,13 @@ impl Config {
             self.look.accent.clear();
         }
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
+        self.prayer.adjust = self.prayer.adjust.map(|m| m.clamp(-30, 30));
+        self.groups.list.retain(|g| !g.apps.is_empty());
+        self.groups.list.truncate(Group::MOST);
+        for g in &mut self.groups.list {
+            g.name = g.name.trim().chars().take(20).collect::<String>().trim_end().into();
+            g.apps.truncate(20);
+        }
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
     }
     pub fn load(path: &Path) -> Config {
@@ -515,5 +567,35 @@ mod tests {
         let c = Config::parse("[look]\ntint = 9.0\naccent = \"red\"\n[alerts]\nseconds = 0\n");
         assert_eq!((c.look.tint, c.look.accent.as_str(), c.alerts.seconds), (0.95, "", 2));
         assert_eq!(Config::parse("[look]\naccent = \"windows\"\n").look.accent, "windows");
+    }
+}
+#[cfg(test)]
+mod no_updates {
+    #[test]
+    fn a_new_version_is_never_looked_for() {
+        assert!(!crate::release::LOOKS);
+        assert!(!super::Config::default().general.updates);
+    }
+}
+
+#[cfg(test)]
+mod groups {
+    use super::*;
+    #[test]
+    fn a_group_opens_only_what_is_not_open() {
+        let g = Group { name: "Work".into(), apps: vec!["a".into(), "b".into()] };
+        assert_eq!(g.missing(&["b".into()]), ["a".to_string()]);
+    }
+    #[test]
+    fn empty_and_surplus_groups_are_dropped() {
+        let mut c = Config::default();
+        c.groups.list.push(Group::default());
+        for _ in 0..9 {
+            c.groups.list.push(Group { name: " x ".repeat(20), apps: vec!["a".into()] });
+        }
+        c.repair();
+        assert_eq!(c.groups.list.len(), Group::MOST);
+        assert!(c.groups.list[0].name.chars().count() <= 20);
+        assert_eq!(Config::parse(&toml::to_string(&c).unwrap()).groups, c.groups);
     }
 }

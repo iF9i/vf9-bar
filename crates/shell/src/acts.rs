@@ -5,6 +5,7 @@ use crate::overlay::{grows_from, panel_owner, Slot};
 use crate::state::*;
 use crate::surface::{Poke, STEP};
 use crate::views::topic;
+use smooth_core::config::{Group, Island};
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::removal::Remove;
@@ -65,6 +66,7 @@ impl App {
             Act::App(id) => self.app(&id, at.monitor),
             Act::Windows(id) => self.open(What::Windows(id), Some(at.monitor), Some(at.from)),
             Act::Launch(id) => self.launch(id, false),
+            Act::OpenGroup(n) => self.open_group(n),
             Act::Admin(id) => self.launch(id, true),
             Act::NewWindow(id) => self.launch(id, false),
             Act::Pin(id) => {
@@ -99,6 +101,8 @@ impl App {
             }
             Act::HideApp(id) => self.set(|c| c.bar.hidden_apps.push(id)),
             Act::ChooseIcon(id) => {
+                // The file dialog needs the screen; the first run comes back after it.
+                self.back_to_welcome = matches!(self.panel(), Some(What::Welcome(_)));
                 self.close(false);
                 jobs::choose_icon(&self.link, id);
             }
@@ -457,6 +461,49 @@ impl App {
             apps::launch(&id, admin);
         });
     }
+    /// Start what is not running yet; if all of it is, bring it forward.
+    fn open_group(&mut self, n: usize) {
+        let Some(g) = self.st.cfg.groups.list.get(n).cloned() else { return };
+        let open: Vec<String> = self.st.tasks.iter().filter(|t| !t.windows.is_empty()).map(|t| t.id.clone()).collect();
+        let missing = g.missing(&open);
+        self.close(false);
+        if missing.is_empty() {
+            // Back to front, so the first of the group ends up on top.
+            for id in g.apps.iter().rev() {
+                if let Some(w) = self.st.tasks.iter().find(|t| t.id == *id).and_then(|t| t.windows.first()) {
+                    wins::activate(*w);
+                }
+            }
+            return;
+        }
+        self.expect();
+        for id in &missing {
+            self.starts(id);
+        }
+        util::thread("group", move || {
+            for id in missing {
+                apps::launch(&id, false);
+            }
+        });
+    }
+    /// Keep what is open now as a group, under this name.
+    fn save_group(&mut self, name: String) {
+        let apps: Vec<String> = self.st.tasks.iter().filter(|t| !t.windows.is_empty()).map(|t| t.id.clone()).collect();
+        if apps.is_empty() {
+            return self.say(tr("Open the programs first"), "");
+        }
+        if self.st.cfg.groups.list.len() >= Group::MOST {
+            return self.say(tr("Six groups at most. Remove one first."), "");
+        }
+        let name = if name.is_empty() { tr("Group {}").replace("{}", &(self.st.cfg.groups.list.len() + 1).to_string()) } else { name };
+        self.set(|c| {
+            c.groups.list.push(Group { name, apps });
+            if !c.bar.order.contains(&Island::Groups) {
+                let at = c.bar.order.iter().position(|i| *i == Island::Apps).map_or(c.bar.order.len(), |i| i + 1);
+                c.bar.order.insert(at, Island::Groups);
+            }
+        });
+    }
     /// Files were dropped on an app: it opens them.
     pub fn open_files(&mut self, id: String, files: Vec<String>) {
         self.expect();
@@ -571,6 +618,19 @@ impl App {
                     clear(self);
                     self.set_field(None);
                     self.set(|c| c.weather.town = Some(t));
+                }
+            }
+            Field::Group => {
+                clear(self);
+                self.set_field(None);
+                self.save_group(text);
+            }
+            Field::Accent => {
+                let hex = if text.starts_with('#') { text.to_string() } else { format!("#{text}") };
+                if hex.len() == 7 && smooth_core::color::Color::parse(&hex).is_some() {
+                    clear(self);
+                    self.set_field(None);
+                    self.set(|c| c.look.accent = hex);
                 }
             }
             Field::Calendar => {

@@ -33,6 +33,9 @@ pub fn installed() -> bool {
 }
 
 pub fn look(link: &Link) {
+    if !release::LOOKS {
+        return;
+    }
     let link = link.clone();
     thread("update", move || {
         link.send(Msg::Release(match web::get(&format!("https://api.github.com/repos/{REPO}/releases/latest")) {
@@ -66,7 +69,7 @@ fn keep(folder: &Path, bytes: &[u8], r: &Release) -> Result<PathBuf, String> {
     if bytes.len() as u64 != r.size || sha256(bytes) != r.sum {
         return Err(tr("What arrived is not what was published").into());
     }
-    let file = folder.join(format!("BirdBar-Setup-{}.exe", r.version));
+    let file = folder.join(format!("VF9Bar-Setup-{}.exe", r.version));
     let write = || {
         std::fs::create_dir_all(folder)?;
         std::fs::write(&file, bytes)
@@ -86,13 +89,13 @@ mod tests {
     /// Whatever is not exactly what was published never gets as far as the disk.
     #[test]
     fn only_what_was_published_is_kept() {
-        let dir = std::env::temp_dir().join(format!("birdbar-update-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("vf9bar-update-{}", std::process::id()));
         let r = |size, sum: String| Release { version: release::Version(9, 8, 7), size, sum, ..Default::default() };
         for wrong in [r(4, sha256(b"setup")), r(5, sha256(b"other"))] {
             assert!(keep(&dir, b"setup", &wrong).is_err() && !dir.exists());
         }
         let file = keep(&dir, b"setup", &r(5, sha256(b"setup"))).unwrap();
-        assert_eq!((file.file_name().unwrap().to_str(), std::fs::read(&file).unwrap()), (Some("BirdBar-Setup-9.8.7.exe"), b"setup".to_vec()));
+        assert_eq!((file.file_name().unwrap().to_str(), std::fs::read(&file).unwrap()), (Some("VF9Bar-Setup-9.8.7.exe"), b"setup".to_vec()));
         std::fs::remove_dir_all(dir).unwrap();
     }
 }

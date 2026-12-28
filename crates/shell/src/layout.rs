@@ -4,7 +4,7 @@ use crate::ui::Ctx;
 use crate::views::bar;
 use smooth_compose::painter::Shared;
 use smooth_core::config::{Edge, Island};
-use smooth_core::layout::{fit_apps, grow, row, Item, Placed};
+use smooth_core::layout::{fit_apps, grow, row_around, Item, Placed};
 use smooth_core::{rect, Rect};
 use std::cmp::Ordering;
 
@@ -40,12 +40,12 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     }
     // At the end of the row, the button for the desktop goes to the corner, where Windows has its own. The rest stays in the middle.
     let corner = items.pop_if(|i| i.kind == Island::ShowDesktop).map(|i| Placed { kind: i.kind, x: (ctx.w - MARGIN - i.w).floor(), w: i.w });
-    let mut placed = row(&items, ctx.w, GAP);
+    let mut placed = row_around(&items, Island::Pill, ctx.w, GAP, MARGIN);
     let corner = corner.filter(|c| {
         let room = placed.last().is_none_or(|p| p.x + p.w + GAP <= c.x);
         if !room {
             items.push(Item { kind: c.kind, w: c.w });
-            placed = row(&items, ctx.w, GAP);
+            placed = row_around(&items, Island::Pill, ctx.w, GAP, MARGIN);
         }
         room
     });
@@ -236,7 +236,10 @@ mod tests {
                 assert!(v.iter().any(|i| i.0 == must), "{must:?} on {w}");
             }
             let (first, last) = (v[0].1, v[v.len() - 1].1);
-            assert!(first.x >= MARGIN && (first.x - (w - last.right())).abs() <= 1.0, "{first:?} {last:?} on {w}");
+            assert!(first.x >= MARGIN && last.right() <= w - MARGIN, "{first:?} {last:?} on {w}");
+            // The pill is in the middle, unless one side needs the row up against the other edge.
+            let pill = v.iter().find(|i| i.0 == Island::Pill).unwrap().1;
+            assert!((pill.cx() - w / 2.0).abs() <= 1.0 || first.x - MARGIN <= 1.0 || w - MARGIN - last.right() <= 1.0, "{pill:?} on {w}");
         }
     }
     #[test]

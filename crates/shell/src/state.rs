@@ -34,6 +34,7 @@ pub enum What {
     Quick(Quick),
     Widget(Island),
     Weather,
+    Prayer,
     /// The windows of one app.
     Windows(String),
     /// One of them, taken from there by the pointer.
@@ -105,6 +106,8 @@ pub enum Field {
     WifiPassword,
     Town,
     Calendar,
+    Accent,
+    Group,
     Name,
     Font,
     Filter,
@@ -145,6 +148,7 @@ pub enum Act {
     App(String),
     Windows(String),
     Launch(String),
+    OpenGroup(usize),
     Admin(String),
     NewWindow(String),
     Pin(String),
@@ -376,6 +380,8 @@ pub struct State {
 
     pub weather: Option<Weather>,
     pub towns: Vec<Town>,
+    /// Today's prayers, when they are wanted and a town is chosen.
+    pub praying: Option<Praying>,
     /// The last search for a town found none.
     pub no_town: bool,
     pub events: Vec<Event>,
@@ -466,6 +472,7 @@ impl State {
             tray: vec![],
             weather: None,
             towns: vec![],
+            praying: None,
             no_town: false,
             events: vec![],
             own: vec![],
@@ -698,4 +705,37 @@ mod tests {
         st.own = vec![own("Birthday", d.add(1).at(0))];
         assert_eq!(st.next_event(), None);
     }
+}
+
+/// Today's prayers for the chosen town.
+#[derive(Clone, Debug)]
+pub struct Praying {
+    pub times: smooth_core::prayer::Times,
+    pub tomorrow_fajr: i64,
+    pub hijri: Option<(i32, u8, u8)>,
+}
+impl Praying {
+    /// `offset` is the clock's distance from UTC in minutes. The town is taken to be on the clock of this PC.
+    pub fn of(cfg: &smooth_core::config::Config, now: i64, offset: i64) -> Option<Praying> {
+        let town = cfg.weather.town.as_ref().filter(|_| cfg.prayer.on)?;
+        let at = |day: smooth_core::date::Date| {
+            let hijri = smooth_platform::util::hijri(day.y, day.m, day.d);
+            Some((smooth_core::prayer::times(day, town.lat, town.lon, offset, hijri.is_some_and(|h| h.1 == 9))?, hijri))
+        };
+        let today = smooth_core::date::Date::of(now);
+        let (times, hijri) = at(today)?;
+        let by = cfg.prayer.adjust;
+        let times = smooth_core::prayer::adjusted(times, by);
+        let tomorrow_fajr = smooth_core::prayer::adjusted(at(today.add(1))?.0, by)[0];
+        Some(Praying { times, tomorrow_fajr, hijri })
+    }
+}
+pub fn prayer_name(i: usize) -> &'static str {
+    use smooth_core::i18n::tr;
+    [tr("Fajr"), tr("Dhuhr"), tr("Asr"), tr("Maghrib"), tr("Isha")][i.min(4)]
+}
+pub fn hijri_text(h: (i32, u8, u8)) -> String {
+    use smooth_core::i18n::tr;
+    let months = [tr("Muharram"), tr("Safar"), tr("Rabi I"), tr("Rabi II"), tr("Jumada I"), tr("Jumada II"), tr("Rajab"), tr("Shaban"), tr("Ramadan"), tr("Shawwal"), tr("Dhu al-Qadah"), tr("Dhu al-Hijjah")];
+    format!("{} {} {}", h.2, months[usize::from(h.1.clamp(1, 12)) - 1], h.0)
 }

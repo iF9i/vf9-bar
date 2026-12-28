@@ -52,7 +52,7 @@ pub fn draw(ui: &mut Ui) {
     let mut head = a.cut_top(HEAD);
     ui.icon_button(rect(head.right() - 26.0, head.y - 4.0, 30.0, 30.0), g::CLOSE, tr("Close"), Act::Close);
     head.cut_right(34.0);
-    bird(ui.p, c.text, head.cut_left(40.0).center(38.0, 38.0));
+    logo(ui.p, c.text, head.cut_left(40.0).center(38.0, 38.0));
     head.cut_left(14.0);
     let own = Version::own();
     let newer = u.newer().is_some();

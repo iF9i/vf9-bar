@@ -75,7 +75,7 @@ pub struct Shared {
 struct Family {
     text: HSTRING,
     large: HSTRING,
-    /// BlackBird has nine weights, and a rule for each use of them.
+    /// The house typeface has nine weights, and a rule for each use of them.
     house: bool,
 }
 impl Family {
@@ -83,7 +83,7 @@ impl Family {
         Family { text: "Segoe UI Variable Text".into(), large: "Segoe UI Variable Display".into(), house: false }
     }
     /// Views only know plain (400) and strong (600). The brand has: 500 for text, 600 for labels, 700 for headings, and
-    /// BlackBird Display, which is black, for the one large line of a view.
+    /// VF9 Brand Display, which is black, for the one large line of a view.
     fn face(&self, size: f32, weight: u16) -> (&HSTRING, u16) {
         match (self.house, weight) {
             (true, ..=450) => (&self.text, 500),
@@ -143,7 +143,7 @@ impl Shared {
     }
     /// Empty name: the system's own typeface.
     pub fn set_family(&self, name: &str) {
-        const HOUSE: (&str, &str) = ("BlackBird Sans", "BlackBird Display");
+        const HOUSE: (&str, &str) = ("VF9 Brand Sans", "VF9 Brand Display");
         *self.family.borrow_mut() = match name {
             _ if name.is_empty() || !self.has_family(name) => Family::system(),
             _ if name == HOUSE.0 && self.has_family(HOUSE.1) => Family { text: name.into(), large: HOUSE.1.into(), house: true },

@@ -197,6 +197,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "sound" => What::Quick(Quick::Sound),
         "power" => What::Quick(Quick::Power),
         "weather" => What::Weather,
+        "prayer" => What::Prayer,
         "menu" => What::Menu(Menu::App("Notes".into())),
         "menu-keyboard" => What::Menu(Menu::Keyboard),
         "menu-start" => What::Menu(Menu::StartApp("Notes".into())),
@@ -207,6 +208,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "welcome0" => What::Welcome(0),
         "welcome1" => What::Welcome(1),
         "welcome2" => What::Welcome(2),
+        "welcome3" => What::Welcome(3),
         _ => match name.split_once('-') {
             Some(("settings", p)) => What::Settings(page(p)?),
             Some(("widget", i)) => What::Widget(island(i)?),
@@ -367,8 +369,8 @@ fn new_version(newer: bool) -> Update {
     let list = |v: &[&str]| -> Vec<Note> { std::iter::once(Note::Head(v[0].into())).chain(v[1..].iter().map(|t| Note::Item((*t).into()))).collect() };
     let release = Release {
         version: if newer { Version(own.0, own.1 + 1, 0) } else { own },
-        notes: list(&["New", "BirdBar tells when there is a new version, and one click brings it.", "Dates and timers can be written in Arabic."]),
-        arabic: list(&["الجديد", "يخبرك BirdBar عند وجود إصدار جديد، وتحصل عليه بنقرة واحدة.", "يمكنك كتابة المواعيد والمؤقتات بالعربية."]),
+        notes: list(&["New", "VF9 Bar tells when there is a new version, and one click brings it.", "Dates and timers can be written in Arabic."]),
+        arabic: list(&["الجديد", "يخبرك VF9 Bar عند وجود إصدار جديد، وتحصل عليه بنقرة واحدة.", "يمكنك كتابة المواعيد والمؤقتات بالعربية."]),
         ..Default::default()
     };
     Update { release: Some(release), stage: Stage::Rest, looked: Some(Date::new(2026, 5, 14).at(16 * 60)) }
@@ -469,12 +471,18 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
 fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let mut cfg = Config::default();
     cfg.general.name = "Ada".into();
-    cfg.bar.order = vec![Island::Cpu, Island::Gpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Disk, Island::ShowDesktop];
-    cfg.weather.town = Some(Town { name: "Kraków".into(), region: "Małopolskie, Polska".into(), lat: 50.0, lon: 20.0 });
+    cfg.groups.list = vec![
+        smooth_core::config::Group { name: "Work".into(), apps: vec!["Notes".into(), "Terminal".into()] },
+        smooth_core::config::Group { name: "Play".into(), apps: vec!["Edge".into()] },
+    ];
+    cfg.prayer.on = true;
+    cfg.bar.order = vec![Island::Cpu, Island::Gpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Groups, Island::Disk, Island::ShowDesktop];
+    cfg.weather.town = Some(Town { name: "Riyadh".into(), region: "Riyadh Region, Saudi Arabia".into(), lat: 24.6877, lon: 46.7219 });
     cfg.bar.hidden_apps = vec!["Hidden".into()];
     let mut st = State::new(cfg, os::util::SystemLook { dark, transparency: true, animations: true, h24: true, language: "en", accent: None });
     let day = Date::new(2026, 5, 14);
     (st.now, st.day) = (day.at(16 * 60 + 29), day);
+    st.praying = Praying::of(&st.cfg, st.now, 180);
     st.user = "Ada Nowak".into();
     st.monitors = 2;
     st.can_hibernate = true;

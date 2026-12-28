@@ -1,71 +1,68 @@
-<p align="center"><a href="https://github.com/bbirdg/BirdBar/raw/main/docs/images/film.avif"><picture><source srcset="docs/images/film.avif" type="image/avif"><img src="docs/images/dark.png" width="100%" alt="BirdBar in motion: the graphics card, the home panel, a photo dropped on Paint, then the light theme and Arabic"></picture></a></p>
-<h1 align="center">BirdBar</h1>
-<p align="center">A floating glass bar for Windows 11, in place of the taskbar.<br>Free, open source, no account, no tracking. English, Arabic and Polish.</p>
-<p align="center"><a href="https://github.com/bbirdg/BirdBar/releases/latest/download/BirdBar-Setup.exe"><img src="docs/images/download-en.png" height="76" alt="Download BirdBar for Windows 11, free"></a></p>
-<p align="center"><a href="README.ar.md"><b>اقرأها بالعربي</b></a> · <a href="https://github.com/fursonek/smooth">Smooth, the original</a></p>
+<div dir="rtl">
 
-## Install
+# VF9 Bar
 
-<p align="center"><img src="docs/images/install-en.png" width="100%" alt="1 download it and open it, 2 More info, then Run anyway, 3 done"></p>
+شريط زجاجي عائم ياخذ مكان شريط مهام ويندوز 11.
 
-If *Windows protected your PC* appears, press **More info**, then **Run anyway**. It appears because the file has no paid signature.
+![الشريط](docs/images/bar.png)
 
-| | |
-|---|---|
-| **Update** | the bar tells you, one click installs it. Coming from 1.0.0, install once more by hand |
-| **Quit** | right click on the clock, then *Quit* |
-| **Remove** | Windows *Settings → Apps → Installed apps → BirdBar* |
-| **Taskbar missing?** | run `birdbar.exe --restore` |
+**[⬇ تحميل ملف التثبيت](https://github.com/iF9i/vf9-bar/releases/latest)** · ويندوز 11 (64 بت) · مجاني ومفتوح المصدر
 
-## What's new
+<p>
+<img src="docs/images/home.png" alt="اللوحة الرئيسية" height="420">
+<img src="docs/images/prayer.png" alt="أوقات الصلاة" height="300">
+</p>
 
-- **Graphics card** on the bar: load, temperature, video memory and fan
-- **Processor** panel: model, clock speed, temperature and fan
-- **Drop a file** on an app on the bar to open it there
-- **Seconds** in the clock, **Hibernate**, and a switch for the shadows
+## من وين جبناه
 
-The processor's temperature and fan need [HWiNFO](https://www.hwinfo.com) with *Shared Memory Support* switched on. [All changes](CHANGELOG.md)
+VF9 Bar **نسخة معدّلة** من [BirdBar 1.3.0](https://github.com/bbirdg/BirdBar) من BlackBird، المبني على
+[Smooth](https://github.com/fursonek/smooth) من fursonek والمساهمين. **أغلب العمل لهم**، والشكر لهم.
+ليست نسخة رسمية منهم، ولا تبلغهم بمشاكلها: بلّغ [هنا](https://github.com/iF9i/vf9-bar/issues).
 
-## What it adds to Smooth
+## وش عدّلنا (2026-12-28)
 
-BirdBar is made from **[Smooth](https://github.com/fursonek/smooth)** by fursonek and contributors: the idea, the glass, the movement and most of the code are theirs.
+**أضفنا**
+- أوقات الصلاة بطريقة أم القرى، تنحسب على جهازك: الصلاة القادمة على الشريط، تنبيه وتذكير وعدّاد، تعديل كل صلاة بالدقايق، والتاريخ الهجري.
+- المجموعات: تحفظ البرامج المفتوحة باسم، وتفتحها كلها بضغطة (لين ست مجموعات).
+- شاشة الترحيب: خطوة لاختيار المدينة وتشغيل أوقات الصلاة.
+- كتابة أي لون مميز برمزه.
 
-- **Arabic**, from right to left, also in search, dates and timers
-- **Keyboard language** on the bar, one click changes it
-- **Other screens only**, if you like: the main one keeps the Windows taskbar
-- **Graphics card, temperatures**, clock speed and fans
-- **See-through** where it lies over your window, and clicks go through
-- **Encrypted** clipboard list
-- **Left out:** AI limits, GitHub activity, login codes from notifications, other languages
+**غيّرنا**
+- الشريط الأوسط يثبت في نص الشاشة، فتفتح اللوحة الرئيسية وابدأ في الوسط.
+- الاسم والشعار وأيقونة البرنامج وألوان الشعار، وهوية البرنامج في ويندوز (ما يتعارض مع BirdBar).
+- أسماء الخطوط (مبنية على Montserrat وAlexandria برخصة SIL OFL).
+- ملف التثبيت يحط معه الكود المصدري.
 
-![Dark, with the graphics card](docs/images/dark.png)
-![Search, the clipboard list, settings, the volume mixer and the weather](docs/images/more.png)
-![Light, with the processor panel](docs/images/light.png)
-![Arabic](docs/images/arabic.png)
+**شلنا**
+- فحص التحديثات، عشان ما ينزّل ملف المشروع الأصلي فوق نسختنا.
+- اسم وشعار BlackBird (ما تشملهم الرخصة)، وسجل التغييرات وصور المشروع الأصلي وملفات النشر حقته.
 
-## Is it safe?
+## التثبيت
 
-GitHub builds every file from the code here. `SHA256SUMS.txt` has the checksums.
+نزّل `VF9Bar-Setup` من [صفحة الإصدارات](https://github.com/iF9i/vf9-bar/releases/latest) وافتحه. الملف غير موقّع رقمياً، فإذا طلع تحذير
+ويندوز اضغط **More info** ثم **Run anyway**. وتقدر تقارن بصمة SHA-256 المكتوبة في صفحة الإصدار.
 
-Your data stays in `%LOCALAPPDATA%\BirdBar`. BirdBar asks GitHub once a day for a new version, which you can switch off. Weather and calendars go online only if you add them.
+</div>
 
-> **Never paste a command from a comment into PowerShell to "fix" BirdBar or Smooth.** Those comments are malware.
+## English
 
-## Build
+A floating glass bar for Windows 11, in place of the taskbar. **A modified version** of
+[BirdBar 1.3.0](https://github.com/bbirdg/BirdBar) by BlackBird, itself based on
+[Smooth](https://github.com/fursonek/smooth) by fursonek and contributors. Most of the work is theirs; this is not an
+official release of either.
 
-Needs [Rust](https://rustup.rs) and the Visual Studio C++ build tools, and [Inno Setup 6](https://jrsoftware.org/isinfo.php) for the setup.
+Changed on 2026-12-28: added Umm al-Qura prayer times, app groups, a town step in the welcome screen and a custom accent
+colour; the pill now stays in the middle of the screen; new name, logo and program identity; fonts renamed; no update
+check; upstream's changelog, pictures and release workflows removed.
 
-```
-cargo test --workspace
-cargo build --release -p smooth-shell
-installer\build.ps1
-```
+### Build
 
-How it works: [docs/DESIGN.md](docs/DESIGN.md)
+Rust and Inno Setup 6.
 
-## Licence
+    cargo test --workspace --locked
+    powershell -File installer\release.ps1
 
-[GNU GPL 3](LICENSE), like Smooth. The crates `motion`, `shapes` and `compose` also under MIT or Apache 2.0. Fonts: [SIL Open Font License](crates/shell/res/fonts).
-The BlackBird name and logo are not included: use your own if you publish a changed version.
+### Licence
 
-Weather by [Open-Meteo](https://open-meteo.com), CC BY 4.0. Not affiliated with Microsoft or the makers of Smooth.
+GNU GPL 3.0, see [LICENSE](LICENSE). Whoever gets the program must be able to get this source too.
+The VF9 name and logo belong to their owner and are not covered by the licence.
