@@ -1,11 +1,13 @@
 //! The languages of the keyboard: which there are, which one is in use, and changing it.
 use crate::util::{hwnd, reg_keys, reg_text, text};
-use windows::core::{HSTRING, PCWSTR};
+use windows::core::{Result, GUID, HSTRING, PCWSTR};
 use windows::Globalization::Language;
 use windows::Win32::Foundation::*;
 use windows::Win32::Globalization::*;
+use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_INPROC_SERVER};
 use windows::Win32::System::Registry::HKEY_LOCAL_MACHINE;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
+use windows::Win32::UI::TextServices::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -80,8 +82,18 @@ pub fn of(h: isize) -> Option<isize> {
     let k = unsafe { GetKeyboardLayout(GetWindowThreadProcessId(focused(h), None)) };
     (h != 0 && !k.is_invalid()).then_some(k.0 as isize)
 }
-/// Ask a window to use this one.
-pub fn choose(h: isize, id: isize) {
+/// Use this one everywhere, as Win + Space does. Only works while a window of ours has the keyboard.
+pub fn choose(id: isize) -> bool {
+    let switch = || -> Result<()> {
+        unsafe {
+            let profiles: ITfInputProcessorProfileMgr = CoCreateInstance(&CLSID_TF_InputProcessorProfiles, None, CLSCTX_INPROC_SERVER)?;
+            profiles.ActivateProfile(TF_PROFILETYPE_KEYBOARDLAYOUT, split(id).0 as u16, &GUID::zeroed(), &GUID::zeroed(), HKL(id as _), TF_IPPMF_FORSESSION | TF_IPPMF_DONTCARECURRENTINPUTLANGUAGE)
+        }
+    };
+    switch().is_ok()
+}
+/// Ask one window to use it. Where each window keeps a language of its own, the others do not follow.
+pub fn ask(h: isize, id: isize) {
     unsafe {
         let _ = PostMessageW(Some(focused(h)), WM_INPUTLANGCHANGEREQUEST, WPARAM(0), LPARAM(id));
     }

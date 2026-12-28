@@ -12,18 +12,24 @@ pub struct Town {
 }
 
 /// Open-Meteo's geocoding answer: every town of that name, so the user can pick.
-pub fn towns(json: &str) -> Vec<Town> {
-    let v: Value = serde_json::from_str(json).unwrap_or_default();
+pub fn towns(json: &str) -> Option<Vec<Town>> {
+    let v: Value = serde_json::from_str(json).ok()?;
+    // A successful search with no matches omits results.
+    if !v.is_object() || v.get("error").is_some() || v.get("results").is_some_and(|r| !r.is_array()) {
+        return None;
+    }
     let s = |x: &Value, k: &str| x.get(k).and_then(Value::as_str).unwrap_or("").to_string();
-    v["results"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter_map(|t| {
-            let region = [s(t, "admin1"), s(t, "country")].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(", ");
-            Some(Town { name: s(t, "name"), region, lat: t["latitude"].as_f64()?, lon: t["longitude"].as_f64()? })
-        })
-        .collect()
+    Some(
+        v["results"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|t| {
+                let region = [s(t, "admin1"), s(t, "country")].into_iter().filter(|x| !x.is_empty()).collect::<Vec<_>>().join(", ");
+                Some(Town { name: s(t, "name"), region, lat: t["latitude"].as_f64()?, lon: t["longitude"].as_f64()? })
+            })
+            .collect(),
+    )
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -130,9 +136,11 @@ mod tests {
     fn picks_a_london() {
         let t = towns(
             r#"{"results":[{"name":"London","admin1":"England","country":"United Kingdom","latitude":51.5,"longitude":-0.1},{"name":"London","admin1":"Ontario","country":"Canada","latitude":42.9,"longitude":-81.2}]}"#,
-        );
+        ).unwrap();
         assert_eq!(t[1].region, "Ontario, Canada");
-        assert!(towns("{}").is_empty() && towns("x").is_empty());
+        assert_eq!(towns("{}"), Some(vec![]));
+        assert_eq!(towns("x"), None);
+        assert_eq!(towns(r#"{"error":true}"#), None);
     }
     #[test]
     fn reads_weather() {

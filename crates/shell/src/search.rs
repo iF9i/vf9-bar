@@ -124,9 +124,9 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         ("Lock", g::LOCK, Act::Session(Session::Lock)),
         ("Sleep", g::MOON, Act::Session(Session::Sleep)),
         ("Hibernate", g::HIBERNATE, Act::Session(Session::Hibernate)),
-        ("Restart", g::RESTART, Act::Session(Session::Restart)),
-        ("Shut down", g::POWER, Act::Session(Session::ShutDown)),
-        ("Sign out", g::SIGN_OUT, Act::Session(Session::SignOut)),
+        ("Restart", g::RESTART, Act::Open(What::Menu(Menu::ConfirmSession(Session::Restart)))),
+        ("Shut down", g::POWER, Act::Open(What::Menu(Menu::ConfirmSession(Session::ShutDown)))),
+        ("Sign out", g::SIGN_OUT, Act::Open(What::Menu(Menu::ConfirmSession(Session::SignOut)))),
         ("Focus", g::FOCUS, Act::Focus),
         ("Quick settings", g::SETTINGS, Act::Open(What::Quick(Quick::Main))),
         ("Screenshot", g::PICTURE, Act::Url("ms-screenclip:".into())),
@@ -198,6 +198,9 @@ mod tests {
         assert_eq!(first("yt lofi beats"), "YouTube: lofi beats");
         assert_eq!(first("rust-lang.org"), "rust-lang.org");
         assert_eq!(first("shut"), "Shut down");
+        for q in ["shut down", "sign out", "restart"] {
+            assert!(matches!(results(&st, q)[0].act, Act::Open(What::Menu(_))));
+        }
         assert_eq!(first("how tall is the eiffel tower"), "how tall is the eiffel tower");
         assert!(results(&st, "  ").is_empty());
     }

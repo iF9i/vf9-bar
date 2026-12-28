@@ -40,6 +40,10 @@ impl Carrier {
         glass.rest(&visual.cast()?)?;
         Ok(Carrier { visual, veil, shows: Cell::new(1.0), gone: Cell::new(None) })
     }
+    /// Let the glass go on without it.
+    pub fn release(&self, glass: &Glass) -> Result<()> {
+        self.veil.Children()?.Remove(&glass.root)
+    }
     /// How much of it is to be seen while it is there, 0 to 1.
     pub fn veil(&self, to: f32, time: Duration) -> Result<()> {
         if self.shows.replace(to) == to {

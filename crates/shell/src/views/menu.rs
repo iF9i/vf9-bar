@@ -18,7 +18,7 @@ const ROW: f32 = 34.0;
 const GAP: f32 = 9.0;
 /// Marks a line that only says something.
 const QUESTION: char = ' ';
-/// Leaves the place of the icon empty.
+/// Leaves the place of the icon empty: it could be chosen, and is not.
 const NONE: char = '\0';
 
 /// Names what the uninstaller belongs to, which may be more than the app that was clicked.
@@ -32,10 +32,24 @@ pub fn question(st: &State, id: &str) -> String {
 fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
     let i = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: false });
     let bad = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: true });
+    // A second click under the pointer lands on the question, not the action.
+    let confirm = |question: String, glyph, label: &str, act| vec![i(QUESTION, &question, Act::None), None, bad(glyph, label, act), i(g::CLOSE, tr("Cancel"), Act::None)];
+    let update = || if st.update.newer().is_some() { i(g::DOWNLOAD, tr("Update VF9 Bar"), Act::Open(What::Update)) } else { i(g::REFRESH, tr("Check for updates"), Act::CheckForUpdates) };
     match m {
+        Menu::PlaylistOrder => super::playlists::choices(st).into_iter().map(|(label, on, change)| i(if on { g::CHECK } else { NONE }, label, Act::Set(change))).collect(),
+        Menu::SongOrder => {
+            let newest = st.music.newest_first();
+            [(tr("Newest first"), true), (tr("Oldest first"), false)].map(|(label, to)| i(if to == newest { g::CHECK } else { NONE }, label, Act::OrderSongs(to))).into()
+        }
+        Menu::MovePlaylist(uri) => {
+            let rows = super::playlists::list(st);
+            let Some(at) = rows.iter().position(|r| r.uri == *uri) else { return vec![] };
+            let action = |to| Act::MovePlaylist(uri.clone(), to);
+            vec![i(g::UP, tr("Move up"), action(at.saturating_sub(1))), i(g::DOWN, tr("Move down"), action((at + 1).min(rows.len() - 1))), i(g::UP, tr("Move to the top"), action(0))]
+        }
         Menu::App(id) => {
-            let t = st.tasks.iter().find(|t| t.id == *id);
-            let windows = st.windows_on(id, monitor).len();
+            let task = st.tasks_on(monitor).into_iter().find(|t| t.id == *id);
+            let windows = task.as_ref().map_or(0, |t| t.windows.len());
             let open = windows > 0;
             let game = id.starts_with("steam:");
             let mut v = vec![];
@@ -53,15 +67,15 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 v.push(i(g::APPS, tr("All windows"), Act::Windows(id.clone())));
             }
             v.push(None);
-            v.push(if t.is_some_and(|t| t.pinned) { i(g::UNPIN, tr("Unpin from the bar"), Act::Unpin(id.clone())) } else { i(g::PIN, tr("Pin to the bar"), Act::Pin(id.clone())) });
+            v.push(if task.as_ref().is_some_and(|t| t.pinned) { i(g::UNPIN, tr("Unpin from the bar"), Act::Unpin(id.clone())) } else { i(g::PIN, tr("Pin to the bar"), Act::Pin(id.clone())) });
             v.push(if st.cfg.bar.icons.contains_key(id) { i(g::RESTART, tr("Original icon"), Act::ResetIcon(id.clone())) } else { i(g::PICTURE, tr("Change icon…"), Act::ChooseIcon(id.clone())) });
             v.push(i(g::HIDE, tr("Hide from the bar"), Act::HideApp(id.clone())));
-            if open {
+            if let Some(task) = task.filter(|_| open) {
                 v.push(None);
                 v.push(i(g::CLOSE, if windows > 1 { tr("Close all windows") } else { tr("Close") }, Act::CloseApp(id.clone())));
                 // Explorer is also the desktop.
                 if !id.eq_ignore_ascii_case(smooth_core::tasks::EXPLORER) {
-                    v.push(bad(g::STOP, tr("End task"), Act::EndTask(id.clone())));
+                    v.push(bad(g::STOP, tr("End task"), Act::EndTask(id.clone(), task.windows)));
                 }
             }
             v
@@ -78,18 +92,47 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             }
             v
         }
-        Menu::Uninstall(id) => {
-            // The question comes first, right under the pointer, so a second click hits nothing.
-            let first = Item { glyph: QUESTION, label: question(st, id), act: Act::None, bad: false };
-            vec![Some(first), None, bad(g::DELETE, tr("Uninstall"), Act::Uninstall(id.clone())), i(g::CLOSE, tr("Cancel"), Act::None)]
+        Menu::Uninstall(id) => confirm(question(st, id), g::DELETE, tr("Uninstall"), Act::Uninstall(id.clone())),
+        Menu::Clear => confirm(tr("Clear everything? What is pinned stays.").into(), g::DELETE, tr("Clear everything"), Act::StashClear),
+        Menu::ConfirmSession(s) => {
+            let (question, glyph, label) = match s {
+                Session::SignOut => (tr("Sign out?"), g::SIGN_OUT, tr("Sign out")),
+                Session::Restart => (tr("Restart the PC?"), g::RESTART, tr("Restart")),
+                Session::ShutDown => (tr("Shut down the PC?"), g::POWER, tr("Shut down")),
+                _ => return vec![],
+            };
+            confirm(question.into(), glyph, label, Act::Session(*s))
         }
-        Menu::Clear => {
-            let first = Item { glyph: QUESTION, label: tr("Clear everything? What is pinned stays.").into(), act: Act::None, bad: false };
-            vec![Some(first), None, bad(g::DELETE, tr("Clear everything"), Act::StashClear), i(g::CLOSE, tr("Cancel"), Act::None)]
+        Menu::ReplaceTimer => confirm(tr("Replace the timer with Focus?").into(), g::FOCUS, tr("Focus"), Act::Focus),
+        Menu::UseReset => {
+            let first = Item { glyph: QUESTION, label: tr("Use a saved reset now?").into(), act: Act::None, bad: false };
+            vec![Some(first), None, i(g::RESTART, tr("Use it"), Act::UseReset), i(g::CLOSE, tr("Cancel"), Act::None)]
         }
         Menu::File(path) => {
             vec![i(g::WINDOW, tr("Open"), Act::Url(path.clone())), i(g::FOLDER, tr("Show in folder"), Act::Reveal(path.clone())), i(g::COPY, tr("Copy the path"), Act::Copy(path.clone()))]
         }
+        Menu::Join(a) => {
+            let a = *a;
+            let bar = &st.cfg.bar;
+            let mut v = vec![];
+            for b in bar.glasses().into_iter().filter(|&b| b != a && b.joinable()) {
+                let label = tr("Join with {}").replace("{}", &super::settings::names(bar.parts(&b)));
+                v.push(i(g::ADD, &label, Act::Set(Change::new(move |c| c.bar.join(a, b)))));
+            }
+            if let Some(parts) = bar.group(a) {
+                for &part in parts {
+                    let label = tr("Take out {}").replace("{}", super::settings::island_name(part));
+                    v.push(i(g::REMOVE, &label, Act::Set(Change::new(move |c| c.bar.take_out(part)))));
+                }
+                v.push(i(g::CUT, tr("Split"), super::settings::split(a)));
+            }
+            if !v.is_empty() {
+                v.push(None);
+            }
+            v.extend(items(st, monitor, &Menu::Bar));
+            v
+        }
+        Menu::Icon => vec![i(g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General))), update(), None, i(g::CLOSE, tr("Quit"), Act::Quit)],
         Menu::Bar => {
             let mut v = vec![];
             if st.update.newer().is_some() {
@@ -98,6 +141,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v.extend([
                 i(g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General))),
                 i(g::APPS, tr("What is on the bar"), Act::Open(What::Settings(Page::Bar))),
+                update(),
                 None,
                 i(g::SPEED, tr("Task Manager"), Act::Url("taskmgr.exe".into())),
                 i(g::RESTART, tr("Restart Explorer"), Act::RestartExplorer),
@@ -162,7 +206,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, m: &Menu) -> (f32, f32) {
     let v = items(st, ctx.monitor, m);
     let w = v.iter().flatten().map(|i| sh.measure(&i.label, 13.0, if i.glyph == QUESTION { 600 } else { 400 }, None).0 - if i.glyph == QUESTION { 28.0 } else { 0.0 });
-    let w = w.fold(120.0, f32::max).min(320.0);
+    let w = w.fold(120.0, f32::max).min(if matches!(m, Menu::Join(_)) { ctx.w - 84.0 } else { 320.0 });
     (w.ceil() + 68.0, v.iter().map(|i| if i.is_some() { ROW } else { GAP }).sum::<f32>() + 14.0)
 }
 

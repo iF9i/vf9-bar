@@ -216,7 +216,12 @@ pub fn activate(h: isize) {
 /// Give it the keyboard, whatever state it is in.
 pub fn front(h: isize) {
     // Bring its open dialog, if there is one.
-    crate::util::foreground(unsafe { GetLastActivePopup(hwnd(h)) });
+    let (w, dialog) = unsafe { (hwnd(h), GetLastActivePopup(hwnd(h))) };
+    crate::util::foreground(dialog);
+    // The frame around an app from the Store names a part of itself that cannot come forward.
+    if dialog != w && unsafe { GetForegroundWindow() } != dialog {
+        crate::util::foreground(w);
+    }
 }
 
 /// Let whoever wants to come to the front, as far as this is ours to give.
@@ -419,6 +424,35 @@ pub fn fullscreen(h: isize) -> Option<isize> {
         let style = WINDOW_STYLE(GetWindowLongW(w, GWL_STYLE) as u32);
         is_fullscreen_window(&class(w), style, IsZoomed(w).as_bool(), r, i.rcMonitor).then_some(m.0 as isize)
     }
+}
+/// The window on which a part of the screen is picked for a screenshot. It belongs over everything, ours included.
+/// With one for each monitor, the lowest.
+pub fn capturing() -> Option<isize> {
+    unsafe extern "system" fn look(h: HWND, found: LPARAM) -> BOOL {
+        let ex = WINDOW_EX_STYLE(GetWindowLongW(h, GWL_EXSTYLE) as u32);
+        if !IsWindowVisible(h).as_bool() || !ex.contains(WS_EX_TOPMOST) || click_through(ex) || cloaked(h) {
+            return true.into();
+        }
+        let (mut r, mut i) = (RECT::default(), MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() });
+        if GetWindowRect(h, &mut r).is_err() || !GetMonitorInfoW(MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), &mut i).as_bool() {
+            return true.into();
+        }
+        let q = i.rcMonitor;
+        if r.left > q.left || r.top > q.top || r.right < q.right || r.bottom < q.bottom {
+            return true.into();
+        }
+        let mut pid = 0;
+        GetWindowThreadProcessId(h, Some(&mut pid));
+        if process_path(pid).is_some_and(|p| smooth_core::stash::takes_shots(&p)) {
+            *(found.0 as *mut Option<isize>) = Some(id(h));
+        }
+        true.into()
+    }
+    let mut found = None;
+    unsafe {
+        let _ = EnumWindows(Some(look), LPARAM(&mut found as *mut _ as isize));
+    }
+    found
 }
 /// What can be seen of a window, on the desktop: `left, top, right, bottom`.
 pub fn seen(h: isize) -> Option<(i32, i32, i32, i32)> {

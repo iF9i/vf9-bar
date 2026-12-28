@@ -86,7 +86,7 @@ fn is_link(s: &str) -> bool {
     named && !["file", "shell"].iter().any(|n| scheme.eq_ignore_ascii_case(n))
 }
 
-fn attr(tag: &str, name: &str) -> Option<String> {
+pub(crate) fn attr(tag: &str, name: &str) -> Option<String> {
     let mut at = 0;
     loop {
         let i = at + tag[at..].find(name)?;

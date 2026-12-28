@@ -1,6 +1,8 @@
 //! Processor, graphics card, memory, disks, network traffic. Read only while something shows them.
+use crate::drives::{self, ask};
 use crate::gpu::{Gpu, Meter};
 use crate::pdh::{Counter, Query};
+use smooth_core::hardware::Heat;
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 use windows::core::*;
@@ -12,7 +14,6 @@ use windows::Win32::System::Ioctl::*;
 use windows::Win32::System::ProcessStatus::*;
 use windows::Win32::System::SystemInformation::*;
 use windows::Win32::System::Threading::*;
-use windows::Win32::System::IO::DeviceIoControl;
 
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Disk {
@@ -22,12 +23,16 @@ pub struct Disk {
     pub total: u64,
     /// How much of the time the drive it is on was at work, 0–1.
     pub busy: f32,
+    /// Of the hottest drive it is on.
+    pub heat: Option<Heat>,
 }
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Processor {
     pub name: String,
     pub mhz: Option<u32>,
     pub sensors: smooth_core::sensors::Sensors,
+    /// Where they come from, or why they do not.
+    pub source: crate::sensors::Source,
 }
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Stats {
@@ -50,23 +55,29 @@ pub struct Process {
     pub memory: u64,
 }
 /// What a list of programs is sorted by.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Top {
     Memory,
     Processor,
     Gpu,
 }
+/// The hungriest programs, for each way to sort them that is on show.
+pub type Tops = HashMap<Top, Vec<Process>>;
 /// What is on show besides the loads that cost nothing to read.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Ask {
     pub disks: bool,
     pub disk_activity: bool,
+    /// Temperatures of the drives.
+    pub disk_heat: bool,
     /// Temperature and fan of the processor.
     pub sensors: bool,
     /// Its name and how fast it runs.
     pub clock: bool,
     pub gpu: bool,
-    pub top: Option<Top>,
+    pub top_memory: bool,
+    pub top_processor: bool,
+    pub top_gpu: bool,
 }
 
 #[derive(Default)]
@@ -75,11 +86,14 @@ pub struct Sampler {
     net: Option<(u64, u64, Instant)>,
     /// Idle time and clock of each drive, by its number.
     drives: HashMap<u32, (i64, i64)>,
+    /// How warm they were, by letter, and when.
+    heat: Option<(Instant, HashMap<char, Heat>)>,
     /// `(creation_time, kernel + user)` per PID for `top()`.
     per_process: HashMap<u32, (u64, u64)>,
     process_total: u64,
     top_at: Option<Instant>,
     clock: Option<Clock>,
+    sensors: crate::sensors::Reader,
     gpu: Option<Meter>,
 }
 
@@ -153,12 +167,33 @@ impl Sampler {
         } else {
             self.drives.clear();
         }
+        if ask.disk_heat {
+            self.heat(&mut list);
+        } else {
+            self.heat = None;
+        }
         let mut processor = needed(&mut self.clock, ask.clock, Clock::new).map(|c| c.read()).unwrap_or_default();
         if ask.sensors {
-            processor.sensors = crate::sensors::processor();
+            (processor.sensors, processor.source) = self.sensors.processor();
         }
         let gpu = needed(&mut self.gpu, ask.gpu, Meter::new).and_then(|g| g.sample());
         Stats { cpu: if first || dt == 0 { 0.0 } else { 1.0 - di as f32 / dt as f32 }, processor, gpu, mem_used: m.ullTotalPhys - m.ullAvailPhys, mem_total: m.ullTotalPhys, disks: list, down, up }
+    }
+
+    /// A drive takes its time to answer, up to a third of a second, and warms up slowly. So it is not asked every time.
+    fn heat(&mut self, disks: &mut [Disk]) {
+        const AGAIN: Duration = Duration::from_secs(10);
+        if self.heat.as_ref().is_none_or(|h| h.0.elapsed() >= AGAIN) {
+            let mut seen = HashMap::new();
+            let mut of = |letter| {
+                let all = drives::under(letter).into_iter().filter_map(|n| *seen.entry(n).or_insert_with(|| drives::heat(n)));
+                all.max_by(|a: &Heat, b| a.now.total_cmp(&b.now))
+            };
+            let all = disks.iter().filter_map(|d| Some((d.letter, of(d.letter)?))).collect();
+            self.heat = Some((Instant::now(), all));
+        }
+        let all = self.heat.as_ref().map(|h| &h.1);
+        disks.iter_mut().for_each(|d| d.heat = all.and_then(|h| h.get(&d.letter)).copied());
     }
 
     /// Partitions of one drive share its activity, as in Task Manager.
@@ -174,18 +209,35 @@ impl Sampler {
     }
 
     /// Drop cached per-process timings so reopening the widget starts fresh.
-    pub fn clear_top(&mut self) {
+    fn clear_top(&mut self) {
         self.per_process.clear();
         self.process_total = 0;
         self.top_at = None;
     }
 
-    /// The hungriest programs, processes of one program added together.
-    pub fn top(&mut self, n: usize, by: Top) -> Vec<Process> {
-        if by == Top::Gpu {
-            self.clear_top();
-            return self.gpu.as_ref().map_or(vec![], |g| g.top(n));
+    /// The hungriest programs, processes of one program added together. One look serves every list.
+    pub fn tops(&mut self, n: usize, ask: Ask) -> Tops {
+        let mut out = Tops::new();
+        if ask.top_gpu {
+            out.insert(Top::Gpu, self.gpu.as_ref().map_or(vec![], |g| g.top(n)));
         }
+        if !ask.top_memory && !ask.top_processor {
+            self.clear_top();
+            return out;
+        }
+        let mut all = self.processes();
+        if ask.top_memory {
+            all.sort_by_key(|p| std::cmp::Reverse(p.memory));
+            out.insert(Top::Memory, all.iter().take(n).cloned().collect());
+        }
+        if ask.top_processor {
+            all.sort_by(|a, b| b.load.total_cmp(&a.load).then(b.memory.cmp(&a.memory)));
+            all.truncate(n);
+            out.insert(Top::Processor, all);
+        }
+        out
+    }
+    fn processes(&mut self) -> Vec<Process> {
         let now = Instant::now();
         // When the widget was closed (e.g. with no stats island on the bar), old deltas are stale.
         if self.top_at.is_some_and(|t| now.saturating_duration_since(t) > Duration::from_secs(5)) {
@@ -226,14 +278,7 @@ impl Sampler {
         self.per_process = seen;
         self.process_total = total;
         self.top_at = Some(now);
-        let mut out: Vec<Process> = by_exe.into_iter().map(|(exe, (load, memory))| Process { exe, load, memory }).collect();
-        if by == Top::Memory {
-            out.sort_by_key(|p| std::cmp::Reverse(p.memory));
-        } else {
-            out.sort_by(|a, b| b.load.total_cmp(&a.load).then(b.memory.cmp(&a.memory)));
-        }
-        out.truncate(n);
-        out
+        by_exe.into_iter().map(|(exe, (load, memory))| Process { exe, load, memory }).collect()
     }
 }
 
@@ -268,16 +313,6 @@ fn busy(was: (i64, i64), now: (i64, i64)) -> f32 {
     }
     (1.0 - idle as f64 / time as f64).clamp(0.0, 1.0) as f32
 }
-/// Ask a drive something that needs no rights and does not wake it up.
-fn ask<T: Default>(path: &str, code: u32) -> Option<T> {
-    unsafe {
-        let h = CreateFileW(&HSTRING::from(path), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, Default::default(), None).ok()?;
-        let (mut out, mut n) = (T::default(), 0u32);
-        let done = DeviceIoControl(h, code, None, 0, Some(&mut out as *mut T as _), size_of::<T>() as u32, Some(&mut n), None);
-        let _ = CloseHandle(h);
-        done.ok().map(|_| out)
-    }
-}
 /// The number of the drive a letter is on. A volume over several drives has none.
 fn drive(letter: char) -> Option<u32> {
     ask::<STORAGE_DEVICE_NUMBER>(&format!(r"\\.\{letter}:"), IOCTL_STORAGE_GET_DEVICE_NUMBER).map(|d| d.DeviceNumber)
@@ -302,7 +337,7 @@ pub fn disks() -> Vec<Disk> {
             GetDiskFreeSpaceExW(&root, Some(&mut free), Some(&mut total), None).ok()?;
             let mut b = [0u16; 64];
             let _ = GetVolumeInformationW(&root, Some(&mut b), None, None, None, None);
-            (total > 0).then(|| Disk { letter, label: crate::util::text(&b), free, total, busy: 0.0 })
+            (total > 0).then(|| Disk { letter, label: crate::util::text(&b), free, total, busy: 0.0, heat: None })
         })
         .collect()
 }

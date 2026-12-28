@@ -1,13 +1,16 @@
 //! The bar: the islands and the pill at rest.
+use super::batteries;
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
 use smooth_compose::Align;
+use smooth_core::batteries::Power;
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{DiskShows, Island};
-use smooth_core::date::{countdown, minutes, Date};
+use smooth_core::config::{Ai, Count, Detail, DiskShows, Island, Seat};
+use smooth_core::date::{countdown, minutes};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, span, tr, weekday_short};
+use smooth_core::usage::{seats, Plan, Window};
 use smooth_core::{rect, Rect};
 
 pub const H: f32 = 40.0;
@@ -72,11 +75,13 @@ pub fn draw(ui: &mut Ui, i: Island) {
     if let Some(whole) = whole(st, i) {
         let a = ui.p.area();
         let s = ui.spot(a, &whole.0, super::radius(&What::Island(i), a.h), whole.1);
-        s.alt = Act::Open(What::Menu(Menu::Bar));
-        s.detail = detail(st, i);
+        s.alt = Act::Open(What::Menu(if i.joinable() { Menu::Join(i) } else { Menu::Bar }));
+        let parts = st.cfg.bar.parts(&i);
+        s.detail = parts.iter().map(|&part| detail(st, part)).collect::<Vec<_>>().join(", ");
         s.tip = match i {
+            _ if parts.len() > 1 => None,
             // The bar shows one figure, pointing at it shows the rest.
-            Island::Memory | Island::Disk | Island::Gpu if !s.detail.is_empty() => Some(s.detail.clone()),
+            Island::Memory | Island::Disk | Island::Gpu | Island::Ai | Island::Batteries if !s.detail.is_empty() => Some(s.detail.clone()),
             // Without words on it, it says them when pointed at.
             Island::ShowDesktop => Some(s.label.clone()),
             _ => None,
@@ -101,7 +106,9 @@ fn detail(st: &State, i: Island) -> String {
             DiskShows::Activity => format!("{}: {}", d.letter, tr("{} active").replace("{}", &percent(d.busy))),
         }),
         Island::Network => format!("{} {}, {} {}", tr("Download"), speed(s.down), tr("Upload"), speed(s.up)),
-        Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
+        Island::ScreenTime => span(st.screen.total(st.today())),
+        Island::Ai => on_bar(st).map(|(p, w)| format!("{} {}", p.name, limit(&st.cfg.ai, w.used))).collect::<Vec<_>>().join(", "),
+        Island::Batteries => batteries::detail(batteries::shown(st)),
         _ => String::new(),
     }
 }
@@ -112,7 +119,9 @@ fn with_heat(st: &State, load: String, t: Option<f32>) -> String {
 
 /// Islands that are one big button: what they are called and what they open.
 fn whole(st: &State, i: Island) -> Option<(String, Act)> {
-    let w = |s: &'static str| Some((tr(s).to_string(), Act::Toggle(What::Widget(i))));
+    if let Some(parts) = st.cfg.bar.group(i) {
+        return Some((super::settings::names(parts), Act::Toggle(What::Joined(i))));
+    }
     match i {
         Island::Pill => Some(match st.pill() {
             Pill::Toast => {
@@ -120,6 +129,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
                 let act = match t.to {
                     To::Sender => Act::NoteOpen(t.note.id),
                     To::Update => Act::Open(What::Update),
+                    To::PcAlerts => Act::PcAlerts,
                 };
                 (format!("{}: {}. {}", t.note.app, t.note.title, t.note.body), act)
             }
@@ -127,18 +137,34 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
             Pill::Media => (st.track.as_ref().map(|t| format!("{} – {}", t.title, t.artist))?, Act::Toggle(What::Home)),
             _ => (tr("Home").to_string(), Act::Toggle(What::Home)),
         }),
-        Island::Memory => w("Memory"),
-        Island::Cpu => w("Processor"),
-        Island::Gpu => w("Graphics card"),
-        Island::Disk => w("Disks"),
-        Island::Network => w("Network"),
-        Island::ScreenTime => w("Screen time"),
-        Island::Wallpaper => w("Wallpaper"),
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
         Island::Status | Island::Apps | Island::Tray | Island::Groups => None,
+        _ => Some((super::settings::island_name(i).into(), Act::Toggle(What::Widget(i)))),
     }
 }
 
+/// The AI accounts on the bar, each with the limit that stands for it.
+fn on_bar(st: &State) -> impl Iterator<Item = (&Plan, Window)> {
+    let (now, ai) = (smooth_platform::util::now(), &st.cfg.ai);
+    let all = st.ai.accounts.iter().zip(seats(ai, &st.ai.accounts)).filter(|x| x.1 == Seat::Bar);
+    all.filter_map(move |(p, _)| Some((p, p.main(ai.number, now)?)))
+}
+/// How far a limit is used, in words.
+pub fn limit(ai: &Ai, used: f32) -> String {
+    let p = percent(ai.shown(used / 100.0));
+    match ai.count {
+        Count::Left => tr("{} left").replace("{}", &p),
+        Count::Used => tr("{} used").replace("{}", &p),
+    }
+}
+/// The empty part next to a load. That is all there is to see of a limit with nothing left, so it has to say so.
+pub fn load_track(c: &Palette, v: f32) -> Color {
+    if v > 0.8 {
+        load_color(c, v).alpha(0.3)
+    } else {
+        c.track
+    }
+}
 pub fn percent(v: f32) -> String {
     smooth_core::i18n::percent((v.clamp(0.0, 1.0) * 100.0).round() as u32)
 }
@@ -161,9 +187,13 @@ fn load_text(c: &Palette, v: f32) -> Color {
 }
 /// Processors and graphics cards slow themselves down from about 95 degrees.
 pub fn heat_text(c: &Palette, t: f32, calm: Color) -> Color {
-    if t >= 95.0 {
+    heat_against(c, t, 95.0, calm)
+}
+/// The same for something with a limit of its own.
+pub fn heat_against(c: &Palette, t: f32, limit: f32, calm: Color) -> Color {
+    if t >= limit {
         c.bad
-    } else if t >= 85.0 {
+    } else if t >= limit - 10.0 {
         c.warn
     } else {
         calm
@@ -206,8 +236,14 @@ pub fn net_glyph(st: &State) -> char {
 }
 pub fn volume_glyph(st: &State) -> char {
     let s = &st.sound;
-    match (s.volume * 100.0) as u32 {
-        _ if s.muted => g::MUTE,
+    if s.muted {
+        g::MUTE
+    } else {
+        level_glyph((s.volume * 100.0) as u32)
+    }
+}
+pub fn level_glyph(percent: u32) -> char {
+    match percent {
         0 => g::VOLUME[0],
         1..=33 => g::VOLUME[1],
         34..=66 => g::VOLUME[2],
@@ -269,10 +305,22 @@ fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
 
 fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     let c = f.c;
-    let day = Date::of(st.now);
+    let day = st.today();
     match i {
         Island::Pill => return pill(f, st),
         Island::Apps => return apps(f, st, ctx),
+        Island::Wallpaper => {
+            f.gap(5.0);
+            f.add(74.0, |ui, r| {
+                let r = r.inset(0.0, 5.0);
+                match &st.wallpaper {
+                    Some(b) => ui.p.image(b, r, r.h / 2.0, 1.0),
+                    None => ui.p.fill(r, r.h / 2.0, c.track),
+                }
+            });
+            f.gap(5.0);
+            return;
+        }
         Island::Tray => return tray(f, st, ctx),
         Island::Groups => return groups(f, st),
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
@@ -345,7 +393,24 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         }
         _ => {}
     }
-    f.gap(10.0);
+    let parts: Vec<_> = st.cfg.bar.parts(&i).iter().filter(|p| **p != Island::Batteries || !batteries::quiet(st)).collect();
+    if parts.is_empty() {
+        return;
+    }
+    f.gap(12.0);
+    for (n, &&part) in parts.iter().enumerate() {
+        if n > 0 {
+            f.gap(8.0);
+            f.add(1.0, |ui, r| ui.p.fill(r.inset(0.0, 10.0), 0.0, c.line));
+            f.gap(8.0);
+        }
+        widget(f, st, part);
+    }
+    f.gap(12.0);
+}
+
+fn widget(f: &mut Flow, st: &State, i: Island) {
+    let c = f.c;
     match i {
         Island::Memory => {
             let s = &st.stats;
@@ -400,6 +465,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             }
         }
         Island::ScreenTime => {
+            let day = st.today();
             for (id, _) in st.screen.top(day, 3) {
                 f.add(20.0, |ui, r| ui.picture(&IconRef::App(id), r.center(20.0, 20.0)));
                 f.gap(3.0);
@@ -407,21 +473,70 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             f.gap(5.0);
             f.text(&span(st.screen.total(day)), ty::BODY, 600, c.text);
         }
-        Island::Wallpaper => {
-            f.x = 5.0;
-            f.add(74.0, |ui, r| {
-                let r = r.inset(0.0, 5.0);
-                match &st.wallpaper {
-                    Some(b) => ui.p.image(b, r, r.h / 2.0, 1.0),
-                    None => ui.p.fill(r, r.h / 2.0, c.track),
+        Island::Ai => {
+            let cfg = &st.cfg.ai;
+            let mut any = false;
+            for (p, w) in on_bar(st) {
+                let v = w.used / 100.0;
+                let shown = cfg.shown(v);
+                f.gap(if any { 12.0 } else { 0.0 });
+                any = true;
+                f.add(28.0, |ui, r| {
+                    ui.p.ring(r.cx(), r.cy(), 12.0, 2.2, shown, load_color(&c, v), load_track(&c, v));
+                    if let Some(i) = st.ai_icon(&p.maker) {
+                        ui.picture(&i, r.center(14.0, 14.0));
+                    } else if cfg.detail != Detail::Names {
+                        // One letter would be the same for Claude and Codex.
+                        let first: String = p.name.chars().take(2).collect();
+                        ui.center(&first, r, ty::CAPTION, 600, c.dim);
+                    }
+                });
+                if cfg.detail == Detail::Rings {
+                    continue;
                 }
-            });
-            f.gap(5.0);
-            return;
+                f.gap(6.0);
+                if cfg.detail == Detail::Names {
+                    f.text(&p.name, ty::SMALL, 400, c.dim);
+                    f.gap(5.0);
+                }
+                f.sized(&percent(shown), "88%", ty::BODY, 600, load_text(&c, v));
+            }
+            if !any && st.unheard().next().is_some() {
+                f.add(28.0, |ui, r| ui.bone(r.center(24.0, 24.0)));
+                f.gap(6.0);
+                f.add(30.0, |ui, r| ui.bone(r.center(r.w, 10.0)));
+            } else if !any {
+                f.icon(g::BOLT, 15.0, c.dim);
+                f.gap(7.0);
+                f.text(tr("AI usage"), ty::SMALL, 400, c.dim);
+            }
+        }
+        Island::Batteries => {
+            let all = batteries::shown(st);
+            for (n, d) in all.iter().enumerate() {
+                f.gap(if n > 0 { 12.0 } else { 0.0 });
+                f.icon(batteries::glyph(d.kind), 15.0, c.dim);
+                f.gap(6.0);
+                f.add(batteries::LEVEL, |ui, r| batteries::meter(ui, r.center(r.w, 6.0), d));
+                f.gap(7.0);
+                if d.power == Power::Charging {
+                    f.icon(g::BOLT, 11.0, c.good);
+                    f.gap(3.0);
+                }
+                f.sized(&percent(batteries::level(d)), "88%", ty::BODY, 600, batteries::ink(&c, d));
+            }
+            if st.batteries.all.is_none() {
+                f.icon(g::BATTERY[10], 17.0, c.dim);
+                f.gap(7.0);
+                f.add(batteries::LEVEL + 30.0, |ui, r| ui.bone(r.center(r.w, 10.0)));
+            } else if all.is_empty() {
+                f.icon(g::BATTERY[10], 17.0, c.dim);
+                f.gap(7.0);
+                f.text(tr("Batteries"), ty::SMALL, 400, c.dim);
+            }
         }
         _ => {}
     }
-    f.gap(14.0);
 }
 
 /// The icon font of Windows has none: a card with two fans, and the strip it stands on.
@@ -453,7 +568,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
         if open {
             ui.out.sprites.push(underline(START, r, ON, c.accent));
         }
-        let s = ui.spot(a, tr("Start"), round::SMALL, Act::Toggle(What::Start));
+        let s = ui.icon_spot(a, tr("Start"), round::SMALL, Act::Toggle(What::Start));
         s.alt = Act::Open(What::Menu(Menu::Power));
         s.pic = Some(START.into());
     });
@@ -500,7 +615,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
         f.add(SLOT, |ui, r| {
             let alert = tasks[n..].iter().any(|t| st.alert(t));
             ui.p.icon(g::MORE, r, 16.0, if alert { c.warn } else { c.dim });
-            ui.spot(r.center(36.0, 32.0), tr("More apps"), round::SMALL, Act::Toggle(What::Widget(Island::Apps)));
+            ui.icon_spot(r.center(36.0, 32.0), tr("More apps"), round::SMALL, Act::Toggle(What::Widget(Island::Apps)));
         });
     }
     f.gap(5.0);
@@ -508,7 +623,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
 
 /// The colour of the album cover, if that is wanted and there is one.
 pub fn music_color(st: &State) -> Color {
-    st.cover.as_ref().and_then(|c| c.2).filter(|_| st.cfg.look.album_colour).unwrap_or(st.pal.accent)
+    st.cover.as_ref().and_then(|c| c.2).filter(|_| st.cfg.look.album_colour).map(|c| c.for_glass(st.pal.dark)).unwrap_or(st.pal.accent)
 }
 
 /// Where the picture of a screenshot sits in the pill.
@@ -532,7 +647,7 @@ fn pill(f: &mut Flow, st: &State) {
             f.add(30.0, |ui, r| {
                 let r = r.center(30.0, 30.0);
                 match &st.cover {
-                    Some(k) => ui.p.image(&k.1, r, round::SMALL, 1.0),
+                    Some(k) => ui.p.image(&k.1, r, r.h / 2.0, 1.0),
                     None => ui.picture(&IconRef::App(t.app.clone()), r),
                 }
             });
@@ -662,6 +777,35 @@ fn pill(f: &mut Flow, st: &State) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn light_glass_adjusts_the_cover_but_not_the_fallback_twice() {
+        use super::*;
+        let look = smooth_platform::util::SystemLook { dark: false, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        let mut st = State::new(Default::default(), look);
+        st.pal = Palette::new(false, st.accent, 0.6);
+        let cover = smooth_core::color::rgb(0xffcc99);
+        let pixels = smooth_platform::image::Pixels { w: 1, h: 1, bgra: vec![255; 4] };
+        st.cover = Some((std::sync::Arc::new(pixels), smooth_compose::Bitmap::new(1, 1, vec![255; 4]), Some(cover)));
+        st.cfg.look.album_colour = true;
+        assert_eq!(music_color(&st), Palette::new(false, cover, 0.6).accent);
+        assert!(music_color(&st).contrast(Color::WHITE) >= 4.5);
+        st.cfg.look.album_colour = false;
+        assert_eq!(music_color(&st), st.pal.accent);
+    }
+
+    #[test]
+    fn a_group_names_and_opens_all_its_parts() {
+        use super::*;
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        let mut st = State::new(Default::default(), look);
+        st.cfg.bar.join(Island::Cpu, Island::Memory);
+        let (name, act) = whole(&st, Island::Cpu).unwrap();
+        assert_eq!(name, format!("{} + {}", tr("Processor"), tr("Memory")));
+        assert!(matches!(act, Act::Toggle(What::Joined(Island::Cpu))));
+        st.cfg.bar.split(Island::Cpu);
+        assert!(matches!(whole(&st, Island::Cpu), Some((_, Act::Toggle(What::Widget(Island::Cpu))))));
+    }
+
     #[test]
     fn show_desktop_is_a_button_without_a_panel() {
         use super::*;

@@ -4,11 +4,11 @@ use serde_json::Value;
 use std::fmt;
 
 /// Where releases come from.
-pub const REPO: &str = "bbirdg/BirdBar";
-/// VF9 Bar never looks for a new version: the upstream setup would replace it.
-pub const LOOKS: bool = false;
+pub const REPO: &str = "iF9i/vf9-bar";
+/// Whether to look for new versions at all.
+pub const LOOKS: bool = true;
 /// The file of a release that puts the program in place.
-const FILE: &str = "BirdBar-Setup.exe";
+const FILE: &str = "VF9Bar-Setup.exe";
 /// The part of the notes that begins with this heading is for those who read Arabic.
 const ARABIC: &str = "العربية";
 /// Nothing this program has a reason to be bigger than.
@@ -175,11 +175,11 @@ mod tests {
 
     fn answer(change: impl Fn(&mut Value)) -> Option<Release> {
         let mut v = serde_json::json!({
-            "tag_name": "v0.3.0", "draft": false, "prerelease": false, "html_url": "https://github.com/bbirdg/BirdBar/releases/tag/v0.3.0",
+            "tag_name": "v0.3.0", "draft": false, "prerelease": false, "html_url": "https://github.com/iF9i/vf9-bar/releases/tag/v0.3.0",
             "body": "## New\r\n\r\n- **Updates** from the [program](https://x.y/z) itself,\r\n  with `notes`\r\n* Second\r\n\r\nThanks!\r\n\r\n## العربية\r\n\r\n- **تحديثات** من البرنامج نفسه\r\n",
             "assets": [{
-                "name": "BirdBar-Setup.exe", "size": 3000000, "digest": "sha256:BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD",
-                "browser_download_url": "https://github.com/bbirdg/BirdBar/releases/download/v0.3.0/BirdBar-Setup.exe",
+                "name": "VF9Bar-Setup.exe", "size": 3000000, "digest": "sha256:BA7816BF8F01CFEA414140DE5DAE2223B00361A396177A9CB410FF61F20015AD",
+                "browser_download_url": "https://github.com/iF9i/vf9-bar/releases/download/v0.3.0/VF9Bar-Setup.exe",
             }],
         });
         change(&mut v);
@@ -213,8 +213,8 @@ mod tests {
         assert_eq!(answer(|v| v["assets"][0]["digest"] = Value::Null), None);
         assert_eq!(answer(|v| v["assets"][0]["digest"] = "sha256:12".into()), None);
         assert_eq!(answer(|v| v["assets"][0]["size"] = (1u64 << 40).into()), None);
-        assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = "https://github.com/bbirdg/BirdBar-other/releases/download/v0.3.0/BirdBar-Setup.exe".into()), None);
-        assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = "http://github.com/bbirdg/BirdBar/releases/download/v0.3.0/BirdBar-Setup.exe".into()), None);
+        assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = "https://github.com/iF9i/vf9-bar-other/releases/download/v0.3.0/VF9Bar-Setup.exe".into()), None);
+        assert_eq!(answer(|v| v["assets"][0]["browser_download_url"] = "http://github.com/iF9i/vf9-bar/releases/download/v0.3.0/VF9Bar-Setup.exe".into()), None);
         assert_eq!(read(r#"{"message": "Not Found"}"#), None);
     }
     #[test]

@@ -1,7 +1,7 @@
 //! Doing what was asked for.
 use crate::app::{App, Tick};
 use crate::jobs;
-use crate::overlay::{grows_from, panel_owner, Slot};
+use crate::overlay::{grows_from, panel_owner, Panel, Slot};
 use crate::state::*;
 use crate::surface::{Poke, STEP};
 use crate::views::topic;
@@ -11,8 +11,8 @@ use smooth_core::i18n::tr;
 use smooth_core::removal::Remove;
 use smooth_core::stash::StashKind;
 use smooth_core::store::{OwnEvent, Todo};
-use smooth_core::{quickadd, Rect};
-use smooth_platform::{apps, audio, clipboard, layouts, media, net, notify, power, taskbar, tray, util, wallpaper, wins};
+use smooth_core::{quickadd, warmup, Rect};
+use smooth_platform::{apps, audio, clipboard, layouts, media, net, notify, power, spotify, taskbar, tray, util, wallpaper, wins};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::RECT;
 
@@ -42,7 +42,7 @@ impl App {
             Act::None | Act::Slide(_) => {}
             Act::Open(What::Menu(m)) => {
                 // A menu of the bar has nothing to do with the panel that is open next to it.
-                if matches!(at.slot, Slot::Bar(i) if self.panel().is_some_and(|p| grows_from(&self.st, p) != Some(i))) {
+                if matches!(at.slot, Slot::Bar(i) if self.shown.panel.as_ref().is_some_and(|p| grows_from(&self.st, p) != Some(i))) {
                     self.close(false);
                 }
                 self.open_menu(What::Menu(m), at.monitor, at.x, at.y)
@@ -54,14 +54,19 @@ impl App {
                 self.open(w, Some(at.monitor), from)
             }
             Act::Toggle(w) => {
-                if self.is_open(&w, at.monitor) && !self.soft {
+                if let Some(k) = self.st.pin(&w).filter(|k| self.st.pinned[*k].monitor == at.monitor) {
+                    self.unpin(k)
+                } else if self.is_open(&w, at.monitor) && !self.soft {
                     self.close(true)
                 } else {
-                    let from = (self.st.cfg.bar.floating_panels && panel_owner(&w).is_some() || matches!(w, What::Widget(smooth_core::config::Island::Apps))).then_some(at.from);
+                    let from = (panel_owner(&w).is_some() && grows_from(&self.st, &Panel::new(w.clone(), at.monitor, at.from)).is_none()
+                        || matches!(w, What::Widget(smooth_core::config::Island::Apps)))
+                    .then_some(at.from);
                     self.open(w, Some(at.monitor), from)
                 }
             }
             Act::Close => self.close(true),
+            Act::PinPanel => self.pin_panel(at.slot),
 
             Act::App(id) => self.app(&id, at.monitor),
             Act::Windows(id) => self.open(What::Windows(id), Some(at.monitor), Some(at.from)),
@@ -114,10 +119,11 @@ impl App {
                     wins::close(h);
                 }
             }
-            Act::EndTask(id) => {
-                let mut pids: Vec<u32> = self.st.wins.iter().filter(|w| self.st.owner.get(&w.hwnd) == Some(&id)).map(|w| w.pid).collect();
-                pids.sort_unstable();
-                pids.dedup();
+            Act::EndTask(id, shown) => {
+                let (close, pids) = self.st.end_targets(&id, at.monitor, &shown);
+                for h in close {
+                    wins::close(h);
+                }
                 let failed = pids.into_iter().filter(|p| !wins::end_task(*p)).count();
                 if failed > 0 {
                     self.say(tr("Windows did not allow it"), &self.st.app_name(&id));
@@ -154,6 +160,7 @@ impl App {
                 let _ = self.to.media.send(c);
             }
             Act::Timer(s) => self.timer(s, false),
+            Act::Focus if self.st.timer.is_some() && at.slot != Slot::Menu => self.open_menu(What::Menu(Menu::ReplaceTimer), at.monitor, at.x, at.y),
             Act::Focus => self.timer(self.st.cfg.home.focus_minutes * 60, true),
             Act::TimerPause => {
                 if let Some(t) = &mut self.st.timer {
@@ -175,6 +182,25 @@ impl App {
                 self.set_field(None);
                 self.st.tab = t;
                 self.dirty |= topic::VIEW;
+            }
+            Act::Playlists => {
+                self.set_field(None);
+                self.st.whole_day = false;
+                self.st.music.open ^= true;
+                self.dirty |= topic::MEDIA | topic::VIEW;
+                self.look_for_playlists();
+            }
+            Act::MovePlaylist(uri, to) => self.move_playlist(&uri, to),
+            Act::OrderSongs(newest) => self.order_songs(newest),
+            Act::Browse(place) => self.browse(place),
+            Act::PlayMusic(uri) => {
+                let _ = self.to.spotify.send(spotify::Cmd::Play(uri));
+            }
+            Act::PlaySong(uri) => {
+                let _ = self.to.spotify.send(spotify::Cmd::Song(uri, self.st.music.place.clone()));
+            }
+            Act::OpenSpotify => {
+                self.start_playlists(true);
             }
             Act::Paste(id) => self.paste(id),
             Act::StashCopy(id) => self.copy_item(id),
@@ -216,6 +242,17 @@ impl App {
                 }
             }
             Act::NoteDismiss(id) => self.dismiss(id),
+            Act::PcAlerts => {
+                self.st.toast = None;
+                self.st.show_tab(Tab::Notes);
+                self.open(What::Home, Some(at.monitor), None);
+                self.dirty |= topic::NOTES;
+            }
+            Act::PcDismiss(key) => {
+                self.st.pc.dismiss(&key);
+                self.keep_pc_alerts();
+            }
+            Act::NotesClear if !self.st.cfg.home.notifications => {}
             Act::NotesClear => {
                 self.to.notes(notify::Cmd::Clear);
                 self.st.notes.clear();
@@ -223,7 +260,14 @@ impl App {
                 self.dirty |= topic::NOTES;
             }
 
+            Act::WholeDay => {
+                self.set_field(None);
+                self.st.music.open = false;
+                self.st.whole_day ^= true;
+                self.dirty |= topic::VIEW;
+            }
             Act::Day(d) => {
+                self.st.whole_day = false;
                 self.st.day = d;
                 self.dirty |= topic::VIEW;
             }
@@ -266,7 +310,10 @@ impl App {
                 }
                 self.dirty |= topic::NET;
             }
-            Act::RefreshWifi => self.after(Tick::Rescan, 0),
+            Act::RefreshWifi => {
+                self.press_refresh(Asked::Wifi);
+                self.after(Tick::Rescan, 0)
+            }
             Act::Bluetooth(on) => {
                 self.st.net.bluetooth = Some(on);
                 let _ = self.to.net.send(net::Cmd::BluetoothPower(on));
@@ -276,6 +323,9 @@ impl App {
                 if ask {
                     self.st.drafts.insert(Field::WifiPassword, TextBox::default());
                     self.st.wifi_ask = Some(ssid);
+                    if let (Slot::Pin(no), Some(h)) = (at.slot, self.screen(at.monitor).map(|s| s.input)) {
+                        self.type_in(h, no);
+                    }
                     self.set_field(Some(Field::WifiPassword));
                     self.dirty |= topic::VIEW;
                 } else {
@@ -293,7 +343,6 @@ impl App {
             }
             Act::Mixer => {
                 self.st.mixer ^= true;
-                let _ = self.to.audio.send(audio::Cmd::Watch(self.st.mixer));
                 self.dirty |= topic::SOUND;
             }
             Act::Mute => {
@@ -329,17 +378,20 @@ impl App {
             }
             Act::TrayMenu(i) => self.tray_icon(i, at, tray::Click::Right),
             Act::Keyboard(id) => {
+                layouts::choose(id);
                 // A panel that made room for the menu has already forgotten whose keyboard it was.
                 if let Some(h) = [self.before(), self.st.active].into_iter().find(|h| wins::exists(*h)) {
                     wins::front(h);
-                    layouts::choose(h, id);
+                    layouts::ask(h, id);
                 }
                 self.later(Tick::Keyboard, 120);
             }
 
-            Act::Wallpaper(p) => util::thread("set wallpaper", move || {
-                wallpaper::set(&p);
-            }),
+            Act::Wallpaper(p) => {
+                util::thread("set wallpaper", move || {
+                    wallpaper::set(&p);
+                });
+            }
             Act::ScreenDay(d) => {
                 self.st.screen_day = d.clamp(-59, 0);
                 self.dirty |= topic::VIEW | topic::SCREEN;
@@ -367,12 +419,17 @@ impl App {
                     self.say(tr("Copied"), &t);
                 }
             }
+            Act::RetryTown => {
+                self.st.clear_towns();
+                self.later(Tick::Towns, 0);
+                self.dirty |= topic::VIEW;
+            }
             Act::Town(t) => {
                 self.st.drafts.insert(Field::Town, TextBox::default());
                 self.set_field(None);
                 self.set(|c| c.weather.town = Some(t));
             }
-            Act::Set(f) => self.set(|c| f(c)),
+            Act::Set(f) => self.set(|c| (f.0)(c)),
             Act::Autostart(on) => {
                 if let Err(e) = crate::autostart::set(on) {
                     self.say(tr("That did not work"), &e.message());
@@ -381,6 +438,10 @@ impl App {
                 self.dirty |= topic::VIEW;
             }
             Act::LookForUpdate => self.look_for_update(),
+            Act::CheckForUpdates => {
+                self.look_for_update();
+                self.bring_up(What::Update)
+            }
             Act::Update => {
                 let Some(r) = self.st.update.newer().cloned() else { return };
                 if self.run.trial || !crate::update::installed() {
@@ -392,23 +453,40 @@ impl App {
                     crate::update::fetch(&self.link, r);
                 }
             }
+            Act::AiRefresh => {
+                self.press_refresh(Asked::Ai);
+                self.ai_look(0)
+            }
+            Act::FindSetting(words) => {
+                self.open(What::Settings(Page::Bar), Some(at.monitor), None);
+                self.st.drafts.insert(Field::Settings, TextBox::new(words));
+                self.dirty |= topic::VIEW;
+            }
+            Act::BatteryRefresh => {
+                self.press_refresh(Asked::Batteries);
+                self.look_at_batteries()
+            }
+            Act::WarmUp(account) => self.warm_by_hand(account),
+            Act::UseReset => self.use_reset(),
             Act::ColorPicker => {
                 self.close(false);
                 crate::pick::colour(&self.link);
             }
             Act::Quit => self.quit(),
-            Act::RestartExplorer => util::thread("explorer", || {
-                let mut pids: Vec<u32> = taskbar::explorer_bars().into_iter().map(wins::pid).collect();
-                pids.dedup();
-                for p in pids {
-                    wins::end(p);
-                }
-                // Windows usually starts it again by itself.
-                std::thread::sleep(Duration::from_secs(3));
-                if taskbar::explorer_bars().is_empty() {
-                    util::run("explorer.exe", "", false);
-                }
-            }),
+            Act::RestartExplorer => {
+                util::thread("explorer", || {
+                    let mut pids: Vec<u32> = taskbar::explorer_bars().into_iter().map(wins::pid).collect();
+                    pids.dedup();
+                    for p in pids {
+                        wins::end(p);
+                    }
+                    // Windows usually starts it again by itself.
+                    std::thread::sleep(Duration::from_secs(3));
+                    if taskbar::explorer_bars().is_empty() {
+                        util::run("explorer.exe", "", false);
+                    }
+                });
+            }
         }
     }
 
@@ -574,7 +652,7 @@ impl App {
             a.dirty |= topic::EDIT;
         };
         match f {
-            Field::Search | Field::Filter | Field::Clips => {}
+            Field::Search | Field::Filter | Field::Clips | Field::Settings => {}
             Field::Todo | Field::Agenda => {
                 let today = self.st.today();
                 // On another day's page a day has to be named only to mean a different one.
@@ -587,7 +665,7 @@ impl App {
                         self.todos_changed();
                     }
                     (_, m) => {
-                        self.st.own.push(OwnEvent { title: e.title, start: day.at(m.unwrap_or(0)) });
+                        self.st.own.push(OwnEvent { title: e.title, start: day.at(m.unwrap_or(0)), timed: m.is_some() });
                         self.events_changed();
                         if f == Field::Todo {
                             self.st.day = day;
@@ -614,7 +692,7 @@ impl App {
                 self.dirty |= topic::VIEW;
             }
             Field::Town => {
-                if let Some(t) = self.st.towns.first().cloned() {
+                if let Some(t) = self.st.towns.as_ref().and_then(|v| v.as_ref().ok()?.first()).cloned() {
                     clear(self);
                     self.set_field(None);
                     self.set(|c| c.weather.town = Some(t));
@@ -647,7 +725,7 @@ impl App {
                     });
                 }
             }
-            Field::Name | Field::Font => self.set_field(None),
+            Field::Name | Field::Font | Field::AntigravityPlan | Field::WarmHours | Field::WarmTimes => self.set_field(None),
         }
     }
     /// Fields that hold a setting take effect when they are left.
@@ -656,7 +734,18 @@ impl App {
         let t = self.st.draft(f).trim().to_string();
         match f {
             Field::Name => self.set(|c| c.general.name = t),
+            Field::AntigravityPlan => self.set(|c| c.ai.antigravity_plan = t),
             Field::Font => self.set(|c| c.look.font = t),
+            Field::WarmHours | Field::WarmTimes => {
+                match (f, warmup::hours(&t), warmup::times(&t)) {
+                    (Field::WarmHours, Some(h), _) => self.set(|c| (c.ai.warm_from, c.ai.warm_to) = h),
+                    (Field::WarmTimes, _, Some(v)) => self.set(|c| c.ai.warm_times = v),
+                    (Field::WarmHours, ..) => self.say(tr("Which hours?"), tr("Write 8:00-24:00")),
+                    _ => self.say(tr("When?"), tr("Write up to 4 times: 8:00, 13:30")),
+                }
+                let (hours, times) = crate::views::settings::warm_words(&self.st.cfg.ai);
+                self.st.drafts.insert(f, TextBox::new(if f == Field::WarmHours { &hours } else { &times }));
+            }
             _ => {}
         }
     }

@@ -148,8 +148,15 @@ pub fn is_picture(path: &str) -> bool {
 /// Did a picture on the clipboard come from a program that takes screenshots? Windows does some of it
 /// through helpers; for those `keys` counts, the seconds since the keys for a screenshot were pressed.
 pub fn is_shot(program: &str, keys: Option<u64>) -> bool {
+    const HELPERS: [&str; 7] = ["", "explorer", "csrss", "svchost", "dllhost", "shellexperiencehost", "applicationframehost"];
+    takes_shots(program) || HELPERS.contains(&plain(program).as_str()) && keys.is_some_and(|s| s <= 60)
+}
+/// The name of a program without its folder and ending, in small letters.
+fn plain(program: &str) -> String {
     let p = program.rsplit(['\\', '/']).next().unwrap_or("").to_ascii_lowercase();
-    let p = p.strip_suffix(".exe").unwrap_or(&p);
+    p.strip_suffix(".exe").unwrap_or(&p).into()
+}
+pub fn takes_shots(program: &str) -> bool {
     const TAKERS: [&str; 16] = [
         "snippingtool",
         "screenclippinghost",
@@ -168,8 +175,8 @@ pub fn is_shot(program: &str, keys: Option<u64>) -> bool {
         "fscapture",
         "winsnap",
     ];
-    const HELPERS: [&str; 7] = ["", "explorer", "csrss", "svchost", "dllhost", "shellexperiencehost", "applicationframehost"];
-    TAKERS.iter().any(|t| p.starts_with(t)) || HELPERS.contains(&p) && keys.is_some_and(|s| s <= 60)
+    let p = plain(program);
+    TAKERS.iter().any(|t| p.starts_with(t))
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

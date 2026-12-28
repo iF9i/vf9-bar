@@ -6,10 +6,10 @@ use smooth_core::i18n::tr;
 use smooth_core::release::{Note, Release, Version};
 use smooth_core::{rect, Rect};
 
-const W: f32 = 440.0;
-const PAD: f32 = 22.0;
-const HEAD: f32 = 46.0;
-const FOOT: f32 = 38.0;
+pub const W: f32 = 440.0;
+pub const PAD: f32 = 22.0;
+pub const HEAD: f32 = 46.0;
+pub const FOOT: f32 = 38.0;
 /// The notes scroll when there are more than fit in here.
 const NOTES: f32 = 280.0;
 
@@ -50,8 +50,7 @@ pub fn draw(ui: &mut Ui) {
     let mut a = ui.p.area().inset(PAD, PAD);
     a.h += 4.0;
     let mut head = a.cut_top(HEAD);
-    ui.icon_button(rect(head.right() - 26.0, head.y - 4.0, 30.0, 30.0), g::CLOSE, tr("Close"), Act::Close);
-    head.cut_right(34.0);
+    ui.icon_button(head.cut_right(34.0).center(32.0, 32.0), g::CLOSE, tr("Close"), Act::Close);
     logo(ui.p, c.text, head.cut_left(40.0).center(38.0, 38.0));
     head.cut_left(14.0);
     let own = Version::own();
@@ -60,10 +59,15 @@ pub fn draw(ui: &mut Ui) {
     ui.text(&format!("{} {shown}", smooth_core::APP), rect(head.x, head.y + 1.0, head.w, 25.0), ty::TITLE, 600, c.text);
     let sub = match (&u.stage, newer) {
         (_, true) => tr("You have {}").replace("{}", &own.to_string()),
-        (Stage::Looking, _) => tr("Looking for a new version…").into(),
+        (Stage::Looking, _) => String::new(),
         _ => tr("This is the newest version").into(),
     };
-    ui.text(&sub, rect(head.x, head.y + 26.0, head.w, 18.0), ty::SMALL, 400, c.dim);
+    let line = rect(head.x, head.y + 26.0, head.w, 18.0);
+    if sub.is_empty() {
+        ui.waits(line);
+        ui.bone(rect(line.x, line.cy() - 4.0, 150.0, 9.0));
+    }
+    ui.text(&sub, line, ty::SMALL, 400, c.dim);
 
     let mut foot = a.cut_bottom(FOOT);
     a.cut_bottom(18.0);
@@ -92,17 +96,7 @@ pub fn draw(ui: &mut Ui) {
         _ => None,
     };
     if let Some((v, label)) = part {
-        // The button has become as wide as the work is long, and fills up.
-        let r = foot;
-        let done = r.w * v;
-        for (x, w, back, ink) in [(done, r.w - done, c.track, c.text), (0.0, done, c.accent, c.on_accent)] {
-            ui.p.clip(rect(r.x + x, r.y, w, r.h));
-            ui.p.fill(r, round::CONTROL, back);
-            ui.center(label, r, ty::BODY, 600, ink);
-            ui.p.unclip();
-        }
-        ui.spot(r, label, round::CONTROL, Act::None).glow = None;
-        return;
+        return ui.progress(foot, v, label);
     }
     let mut last = |label: &str, kind, act| {
         let w = (ui.p.measure(label, ty::BODY, 600) + 36.0).max(92.0);

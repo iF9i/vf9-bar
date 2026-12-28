@@ -71,6 +71,14 @@ pub struct Todo {
 pub struct OwnEvent {
     pub title: String,
     pub start: i64,
+    #[serde(default)]
+    pub timed: bool,
+}
+impl OwnEvent {
+    pub fn all_day(&self) -> bool {
+        // Older files used midnight for a missing time.
+        !self.timed && crate::date::minutes(self.start) == 0
+    }
 }
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -119,6 +127,14 @@ impl KeptTimer {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn midnight_is_a_time_only_when_given() {
+        let read = |s| serde_json::from_str::<OwnEvent>(s).unwrap();
+        assert!(read(r#"{"title":"Holiday","start":0}"#).all_day());
+        assert!(!read(r#"{"title":"Lunch","start":43200}"#).all_day());
+        let event = OwnEvent { title: "Midnight".into(), start: 0, timed: true };
+        assert!(!read(&serde_json::to_string(&event).unwrap()).all_day());
+    }
     #[test]
     fn a_timer_goes_on() {
         let t = KeptTimer { total: 600, left: 90_000, at: 1000, paused: false, focus: true };

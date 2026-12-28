@@ -117,7 +117,9 @@ impl App {
         }
     }
     pub fn keep(&mut self, k: StashKind) {
-        self.keep_as(k, None);
+        if self.st.cfg.feeds.clipboard {
+            self.keep_as(k, None);
+        }
     }
     fn keep_as(&mut self, k: StashKind, p: Option<Picture>) {
         let gone = self.st.stash.push(k, util::now(), p);
@@ -216,8 +218,13 @@ impl App {
             // The last row may be a short one.
             VK_DOWN if at / row < last / row => (at + row).min(last),
             VK_UP | VK_DOWN => at,
-            VK_LEFT if grid => at.saturating_sub(1),
-            VK_RIGHT if grid => (at + 1).min(last),
+            VK_LEFT | VK_RIGHT if grid => {
+                if (k == VK_RIGHT) ^ smooth_core::i18n::rtl() {
+                    (at + 1).min(last)
+                } else {
+                    at.saturating_sub(1)
+                }
+            }
             VK_PRIOR => at.saturating_sub(row * clips::PAGE),
             VK_NEXT => (at + row * clips::PAGE).min(last),
             VK_HOME if ctrl => 0,
@@ -236,7 +243,7 @@ impl App {
                     VK_P if ctrl => Act::StashPin(id),
                     // These belong to the text of the search as long as they can do something there.
                     VK_C if ctrl && text.is_none_or(|t| t.selected().is_empty()) => Act::StashCopy(id),
-                    VK_DELETE if text.is_none_or(|t| t.selected().is_empty() && t.caret == t.len()) => Act::StashDelete(id),
+                    VK_DELETE if text.is_none_or(|t| t.text.is_empty()) => Act::StashDelete(id),
                     _ => return false,
                 };
                 self.act(act, self.keyboard());
@@ -304,7 +311,7 @@ impl App {
             wins::activate(p.to);
         }
         if p.since.elapsed() > Duration::from_secs(3) || !wins::exists(p.to) {
-            return self.say(tr("Copied"), tr("Ctrl+V puts it where you want it"));
+            return self.say(tr("Copied"), tr("Ctrl + V puts it where you want it"));
         }
         if wins::foreground() != p.to {
             p.there = None;

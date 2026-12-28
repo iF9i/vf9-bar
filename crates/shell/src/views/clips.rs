@@ -1,6 +1,7 @@
 //! What was copied: the list under Win+V with a closer look at what is selected, and the card of a
 //! screenshot that was just taken.
 use super::home::ago;
+use super::start::SEARCH_HEIGHT;
 use crate::icons::BIG;
 use crate::state::*;
 use crate::ui::*;
@@ -10,7 +11,6 @@ use smooth_core::stash::{Sort, StashItem, StashKind};
 use smooth_core::{rect, Rect};
 
 const PAD: f32 = 18.0;
-const TOP: f32 = 44.0;
 const LIST: f32 = 440.0;
 const ROW: f32 = 56.0;
 const HEAD: f32 = 28.0;
@@ -21,7 +21,7 @@ const CELL: f32 = 138.0;
 pub const PAGE: usize = 6;
 
 pub fn size(ctx: Ctx) -> (f32, f32) {
-    (800.0f32.min(ctx.w - 24.0), (PAD + TOP + 12.0 + LIST + 12.0 + 20.0 + PAD).min(ctx.h - 24.0))
+    (800.0f32.min(ctx.w - 24.0), (PAD + SEARCH_HEIGHT + 12.0 + LIST + 12.0 + 20.0 + PAD).min(ctx.h - 24.0))
 }
 fn grid(st: &State) -> bool {
     st.sort == Sort::Pictures
@@ -30,7 +30,7 @@ fn grid(st: &State) -> bool {
 pub fn draw(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area().inset(PAD, PAD);
-    let mut top = a.cut_top(TOP);
+    let mut top = a.cut_top(SEARCH_HEIGHT);
     let sorts: Vec<_> = Sort::ALL.iter().map(|s| (sort_name(*s).to_string(), *s == st.sort, Act::Sort(*s))).collect();
     let w: f32 = sorts.iter().map(|s| ui.p.measure(&s.0, ty::SMALL, 600) + 26.0).fold(0.0, f32::max) * sorts.len() as f32;
     ui.segments(top.cut_right(w.min(top.w * 0.55)), &sorts);
@@ -47,12 +47,7 @@ pub fn draw(ui: &mut Ui) {
         ui.right(&n, foot.cut_right(w), ty::CAPTION, 400, c.faint);
     }
     for (key, what) in [("Enter", tr("Paste")), ("Ctrl + Enter", tr("Only copy")), ("Ctrl + P", tr("Pin")), ("Del", tr("Delete")), ("Esc", tr("Close"))].into_iter().filter(|k| !none || k.0 == "Esc") {
-        let k = foot.cut_left(ui.p.measure(key, ty::CAPTION, 600) + 12.0);
-        ui.p.fill(k, round::TINY, c.track);
-        ui.center(key, k, ty::CAPTION, 600, c.dim);
-        foot.cut_left(7.0);
-        let w = ui.p.measure(what, ty::CAPTION, 400) + 18.0;
-        ui.text(what, foot.cut_left(w), ty::CAPTION, 400, c.faint);
+        ui.shortcut(&mut foot, key, what);
     }
 
     if st.clips.is_empty() {
@@ -111,7 +106,7 @@ pub fn body(ui: &mut Ui) {
         if pins > 0 && (n == 0 || n == pins) {
             ui.text(if n == 0 { tr("Pinned") } else { tr("Recent") }, a.cut_top(HEAD).inset(6.0, 0.0), ty::SMALL, 600, c.faint);
         }
-        let r = a.cut_top(ROW);
+        let r = a.cut_top(ROW).inset(0.0, 1.5);
         if let Some(i) = st.stash.get(*id) {
             row(ui, i, r, n);
             if n == st.selected {
@@ -121,7 +116,7 @@ pub fn body(ui: &mut Ui) {
     }
     // After all rows, so that no row changes its place among the others when the pointer chooses another one.
     if let Some((i, r)) = chosen {
-        actions(ui, i, r.inset(2.0, 1.5));
+        actions(ui, i, r);
     }
 }
 
@@ -133,31 +128,30 @@ fn actions(ui: &mut Ui, i: &StashItem, q: Rect) {
     let pin = if i.pinned { (g::UNPIN, tr("Unpin")) } else { (g::PIN, tr("Pin")) };
     // From the right, in the order they have next to the big button.
     for (glyph, label, act) in [(g::DELETE, tr("Delete"), Act::StashDelete(i.id)), (pin.0, pin.1, Act::StashPin(i.id)), (g::COPY, tr("Only copy"), Act::StashCopy(i.id))] {
-        ui.icon_button(r.cut_right(32.0).center(30.0, 30.0), glyph, label, act).tip = Some(label.into());
+        ui.icon_button(r.cut_right(32.0).center(30.0, 30.0), glyph, label, act);
     }
 }
 
 /// Makes a place in the list behave: choose, paste, menu, drag.
-fn choice(ui: &mut Ui, i: &StashItem, q: Rect, radius: f32, n: usize) {
+fn choice(ui: &mut Ui, i: &StashItem, q: Rect, n: usize) {
     let on = n == ui.st.selected;
     if on {
-        ui.out.ring = Some((q, radius));
+        ui.out.ring = Some((q, round::CONTROL));
     }
     let label = format!("{}, {}", title(i), ago(i.at));
-    let s = ui.spot(q, &label, radius, Act::Paste(i.id));
+    let s = ui.spot(q, &label, round::CONTROL, Act::Paste(i.id));
     s.role = Role::Radio(on);
     s.alt = Act::Open(What::Menu(Menu::Stash(i.id)));
     s.take = Some(i.id);
 }
-fn row(ui: &mut Ui, i: &StashItem, r: Rect, n: usize) {
+fn row(ui: &mut Ui, i: &StashItem, q: Rect, n: usize) {
     let (st, c) = (ui.st, ui.c);
-    let q = r.inset(2.0, 1.5);
-    choice(ui, i, q, 14.0, n);
+    choice(ui, i, q, n);
     if !ui.p.sees(q) {
         return;
     }
     let mut r = q.inset(5.0, 0.0);
-    tile(ui, i, r.cut_left(44.0).center(43.0, 43.0), 10.0);
+    tile(ui, i, r.cut_left(44.0).center(43.0, 43.0), round::SMALL);
     r.cut_left(12.0);
     r.cut_right(5.0);
     if n == st.selected {
@@ -165,20 +159,31 @@ fn row(ui: &mut Ui, i: &StashItem, r: Rect, n: usize) {
     } else if i.pinned {
         ui.p.icon(g::PIN, r.cut_right(18.0), 12.0, c.accent);
     }
-    ui.text(&title(i), rect(r.x, r.y + 8.0, r.w, 20.0), 13.0, if matches!(i.kind, StashKind::Text(_)) { 400 } else { 600 }, c.text);
+    let mut name = title(i);
+    let text = matches!(i.kind, StashKind::Text(_));
+    if text && ui.p.measure(&name, ty::BODY, 400) > r.w {
+        // Stop at a word boundary. The preview and the accessible name keep the full text.
+        let room = r.w - ui.p.measure("…", ty::BODY, 400);
+        let end = ui.p.shared().char_at(&name, ty::BODY, 400, room);
+        if let Some((at, _)) = name.char_indices().take(end).filter(|&(_, c)| c == ' ').last() {
+            name.truncate(at);
+            name.push('…');
+        }
+    }
+    ui.text(&name, rect(r.x, r.y + 8.0, r.w, 20.0), ty::BODY, if text { 400 } else { 600 }, c.text);
     let sub = [ago(i.at), about(i)].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
     ui.text(&sub, rect(r.x, r.y + 28.0, r.w, 17.0), ty::CAPTION, 400, c.dim);
 }
 fn cell(ui: &mut Ui, i: &StashItem, r: Rect, n: usize) {
     let c = ui.c;
-    let q = rect(r.x + 2.0, r.y + 2.0, r.w - 4.0, r.h - 6.0);
-    choice(ui, i, q, 15.0, n);
+    let q = r.inset(0.0, 5.0);
+    choice(ui, i, q, n);
     if !ui.p.sees(q) {
         return;
     }
     let mut a = q.inset(5.0, 5.0);
     let line = a.cut_bottom(20.0);
-    tile(ui, i, a, 11.0);
+    tile(ui, i, a, round::SMALL);
     if i.pinned {
         let b = rect(a.right() - 25.0, a.y + 5.0, 20.0, 20.0);
         ui.p.fill(b, round::SMALL, c.accent);
@@ -271,7 +276,7 @@ fn closer(ui: &mut Ui, i: &StashItem, a: Rect) {
     more.push(if i.pinned { (g::UNPIN, tr("Unpin"), Act::StashPin(i.id)) } else { (g::PIN, tr("Pin"), Act::StashPin(i.id)) });
     more.push((g::DELETE, tr("Delete"), Act::StashDelete(i.id)));
     for (glyph, label, act) in more.into_iter().rev() {
-        ui.icon_button(row.cut_right(36.0).center(34.0, 34.0), glyph, label, act).tip = Some(label.into());
+        ui.icon_button(row.cut_right(36.0).center(34.0, 34.0), glyph, label, act);
     }
     row.cut_right(6.0);
     ui.button(row, None, tr("Paste"), Kind::Primary, Act::Paste(i.id));
@@ -379,7 +384,7 @@ pub fn shot(ui: &mut Ui) {
         let (w, h) = (b.w as f32, b.h as f32);
         let k = (a.w / w).min(a.h / h).min(2.0);
         let r = a.center(w * k, h * k);
-        ui.p.image(&b, r, if r.h > a.h - 2.0 && r.w > a.w - 2.0 { 18.0 } else { 6.0 }, 1.0);
+        ui.p.image(&b, r, if r.h > a.h - 2.0 && r.w > a.w - 2.0 { round::CARD } else { round::TINY }, 1.0);
     }
     let s = ui.spot(a, &format!("{}: {}", tr("Screenshot"), tr("Draw on it")), round::CARD, Act::Edit(p.into()));
     s.alt = Act::Open(What::Menu(Menu::Stash(i.id)));

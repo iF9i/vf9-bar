@@ -55,21 +55,29 @@ pub fn fetch(link: &Link, r: Release) {
     });
 }
 fn bytes(link: &Link, r: &Release) -> Result<Vec<u8>, String> {
-    let mut told = 0;
+    download(&r.url, r.size, |v| link.send(Msg::Fetched(v))).map_err(|e| e.message())
+}
+/// `told` hears how much of it is there, 0–1, about fifty times.
+pub fn download(url: &str, size: u64, told: impl Fn(f32)) -> windows::core::Result<Vec<u8>> {
+    let mut last = 0;
     let part = |n: usize| {
-        let p = (n as u64 * 100 / r.size.max(1)).min(100);
-        if p >= told + 2 {
-            told = p;
-            link.send(Msg::Fetched(p as f32 / 100.0));
+        let p = (n as u64 * 100 / size.max(1)).min(100);
+        if p >= last + 2 {
+            last = p;
+            told(p as f32 / 100.0);
         }
     };
-    web::fetch(&r.url, LARGEST as usize, part).map_err(|e| e.message())
+    web::fetch(url, LARGEST as usize, part)
 }
 fn keep(folder: &Path, bytes: &[u8], r: &Release) -> Result<PathBuf, String> {
-    if bytes.len() as u64 != r.size || sha256(bytes) != r.sum {
-        return Err(tr("What arrived is not what was published").into());
+    save(folder, &format!("VF9Bar-Setup-{}.exe", r.version), bytes, r.size, &r.sum)
+}
+/// Nothing reaches the disk that is not exactly what was published.
+pub fn save(folder: &Path, name: &str, bytes: &[u8], size: u64, sum: &str) -> Result<PathBuf, String> {
+    if bytes.len() as u64 != size || sha256(bytes) != sum {
+        return Err(tr("The download is not the published file").into());
     }
-    let file = folder.join(format!("VF9Bar-Setup-{}.exe", r.version));
+    let file = folder.join(name);
     let write = || {
         std::fs::create_dir_all(folder)?;
         std::fs::write(&file, bytes)

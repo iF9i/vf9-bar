@@ -238,27 +238,32 @@ fn external(m: isize, set: Option<f32>) -> Option<f32> {
 fn built_in(t: DISPLAYCONFIG_VIDEO_OUTPUT_TECHNOLOGY) -> bool {
     [DISPLAYCONFIG_OUTPUT_TECHNOLOGY_INTERNAL, DISPLAYCONFIG_OUTPUT_TECHNOLOGY_LVDS, DISPLAYCONFIG_OUTPUT_TECHNOLOGY_DISPLAYPORT_EMBEDDED, DISPLAYCONFIG_OUTPUT_TECHNOLOGY_UDI_EMBEDDED].contains(&t)
 }
-/// The names (`\\.\DISPLAY1`) of the screens in use that are built in. `None` when Windows does not say.
-fn built_in_names() -> Option<Vec<String>> {
+/// What is connected to what: one path for each screen in use. `None` when Windows does not say.
+pub(crate) fn paths(more: QUERY_DISPLAY_CONFIG_FLAGS) -> Option<Vec<DISPLAYCONFIG_PATH_INFO>> {
+    let what = QDC_ONLY_ACTIVE_PATHS | more;
     unsafe {
         let (mut np, mut nm) = (0, 0);
-        GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &mut np, &mut nm).ok().ok()?;
+        GetDisplayConfigBufferSizes(what, &mut np, &mut nm).ok().ok()?;
         let (mut paths, mut modes) = (vec![DISPLAYCONFIG_PATH_INFO::default(); np as usize], vec![DISPLAYCONFIG_MODE_INFO::default(); nm as usize]);
-        QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &mut np, paths.as_mut_ptr(), &mut nm, modes.as_mut_ptr(), None).ok().ok()?;
+        QueryDisplayConfig(what, &mut np, paths.as_mut_ptr(), &mut nm, modes.as_mut_ptr(), None).ok().ok()?;
         paths.truncate(np as usize);
-        let mut out = vec![];
-        for p in paths.iter().filter(|p| built_in(p.targetInfo.outputTechnology)) {
-            let mut n = DISPLAYCONFIG_SOURCE_DEVICE_NAME::default();
-            n.header.r#type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
-            n.header.size = size_of::<DISPLAYCONFIG_SOURCE_DEVICE_NAME>() as u32;
-            n.header.adapterId = p.sourceInfo.adapterId;
-            n.header.id = p.sourceInfo.id;
-            if DisplayConfigGetDeviceInfo(&mut n.header) == 0 {
-                out.push(crate::util::text(&n.viewGdiDeviceName));
-            }
-        }
-        Some(out)
+        Some(paths)
     }
+}
+/// The name (`\\.\DISPLAY1`) of what a path starts from.
+pub(crate) fn source_name(p: &DISPLAYCONFIG_PATH_INFO) -> Option<String> {
+    let header = DISPLAYCONFIG_DEVICE_INFO_HEADER {
+        r#type: DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME,
+        size: size_of::<DISPLAYCONFIG_SOURCE_DEVICE_NAME>() as u32,
+        adapterId: p.sourceInfo.adapterId,
+        id: p.sourceInfo.id,
+    };
+    let mut s = DISPLAYCONFIG_SOURCE_DEVICE_NAME { header, ..Default::default() };
+    (unsafe { DisplayConfigGetDeviceInfo(&mut s.header) } == 0).then(|| crate::util::text(&s.viewGdiDeviceName))
+}
+/// The names of the screens in use that are built in.
+fn built_in_names() -> Option<Vec<String>> {
+    Some(paths(Default::default())?.iter().filter(|p| built_in(p.targetInfo.outputTechnology)).filter_map(source_name).collect())
 }
 /// The monitor that is the laptop's own panel. It need not be the main one: with a big screen on the desk it seldom is.
 fn own_panel(all: &[crate::util::Monitor], names: Option<&[String]>) -> Option<isize> {
@@ -318,29 +323,9 @@ fn shows_hdr(t: &DISPLAYCONFIG_PATH_TARGET_INFO) -> bool {
 /// The targets behind a screen on a cable that shows HDR; more than one when it is duplicated.
 fn hdr_targets(m: isize) -> Vec<DISPLAYCONFIG_PATH_TARGET_INFO> {
     let Some(screen) = crate::util::monitors().into_iter().find(|s| s.id == m) else { return vec![] };
-    unsafe {
-        let (mut n, mut k) = (0, 0);
-        if GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &mut n, &mut k) != ERROR_SUCCESS {
-            return vec![];
-        }
-        let (mut paths, mut modes) = (vec![DISPLAYCONFIG_PATH_INFO::default(); n as usize], vec![DISPLAYCONFIG_MODE_INFO::default(); k as usize]);
-        if QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &mut n, paths.as_mut_ptr(), &mut k, modes.as_mut_ptr(), None) != ERROR_SUCCESS {
-            return vec![];
-        }
-        paths.truncate(n as usize);
-        let here = |p: &DISPLAYCONFIG_PATH_INFO| {
-            let header = DISPLAYCONFIG_DEVICE_INFO_HEADER {
-                r#type: DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME,
-                size: size_of::<DISPLAYCONFIG_SOURCE_DEVICE_NAME>() as u32,
-                adapterId: p.sourceInfo.adapterId,
-                id: p.sourceInfo.id,
-            };
-            let mut s = DISPLAYCONFIG_SOURCE_DEVICE_NAME { header, ..Default::default() };
-            DisplayConfigGetDeviceInfo(&mut s.header) == 0 && crate::util::text(&s.viewGdiDeviceName) == screen.name
-        };
-        // The panel of a laptop keeps its own brightness, with HDR too.
-        paths.iter().filter(|p| here(p)).map(|p| p.targetInfo).filter(|t| !built_in(t.outputTechnology) && shows_hdr(t)).collect()
-    }
+    let here = |p: &&DISPLAYCONFIG_PATH_INFO| source_name(p).is_some_and(|n| n == screen.name);
+    // The panel of a laptop keeps its own brightness, with HDR too.
+    paths(Default::default()).unwrap_or_default().iter().filter(here).map(|p| p.targetInfo).filter(|t| !built_in(t.outputTechnology) && shows_hdr(t)).collect()
 }
 /// A screen that shows HDR. Some of them take a brightness over the cable and then do nothing with it, so
 /// this is the one Windows has for ordinary content, as in Settings → Display → HDR.

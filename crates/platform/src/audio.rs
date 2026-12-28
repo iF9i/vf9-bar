@@ -179,6 +179,26 @@ fn sessions(d: &IMMDevice) -> Vec<Session> {
     out
 }
 
+/// Use the session of the player even when it was routed to another output.
+pub(crate) fn player(app: &str, set: Option<smooth_core::music::Level>) -> Option<smooth_core::music::Level> {
+    use smooth_core::music::{matches_player, Level};
+    unsafe {
+        let e = enumerator().ok()?;
+        let d = output_of(&e, app).ok()?;
+        let list = controls(&d).ok()?;
+        let (_, v, exe) = list.iter().filter(|c| matches_player(app, &c.2)).max_by_key(|c| c.0.GetState().is_ok_and(|s| s == AudioSessionStateActive))?;
+        if let Some(level) = set {
+            for (_, s, _) in list.iter().filter(|c| c.2 == *exe) {
+                let _ = s.SetMasterVolume(f32::from(level.percent) / 100.0, std::ptr::null());
+                if !level.muted {
+                    let _ = s.SetMute(false, std::ptr::null());
+                }
+            }
+        }
+        Some(Level { percent: (v.GetMasterVolume().ok()? * 100.0).round() as u8, muted: v.GetMute().ok()?.as_bool(), spotify: false })
+    }
+}
+
 /// Tracks which programs use a microphone.
 pub struct Ears {
     e: IMMDeviceEnumerator,

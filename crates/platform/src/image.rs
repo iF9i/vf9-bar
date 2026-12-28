@@ -230,9 +230,73 @@ pub fn trim(p: Pixels) -> Pixels {
     Pixels { w: s as u32, h: s as u32, bgra: out }
 }
 
+/// A picture that is white and nothing else, in black: nobody would see it on light glass. Any other stays as it is.
+pub fn inked(mut p: Pixels) -> Pixels {
+    // The colours are multiplied by how much of them there is.
+    if p.bgra.as_chunks::<4>().0.iter().all(|q| q[..3].iter().all(|v| *v as u32 * 100 >= q[3] as u32 * 85)) {
+        p.bgra.as_chunks_mut::<4>().0.iter_mut().for_each(|q| q[..3].fill(0));
+    }
+    p
+}
+
+/// The white drawing on a tile of one colour, without the tile and in its colour. `None` if the picture is not like that.
+pub fn off_tile(p: &Pixels) -> Option<Pixels> {
+    let (w, h) = (p.w as usize, p.h as usize);
+    if w < 16 || h < 16 {
+        return None;
+    }
+    let at = |x: usize, y: usize| <[u8; 4]>::try_from(&p.bgra[(y * w + x) * 4..][..4]).unwrap().map(i32::from);
+    let rim = [at(w / 2, h / 10), at(w / 2, h - 1 - h / 10), at(w / 10, h / 2), at(w - 1 - w / 10, h / 2)];
+    let tile: [i32; 3] = std::array::from_fn(|n| rim.iter().map(|q| q[n]).sum::<i32>() / 4);
+    // A tile may get a little darker from top to bottom.
+    if rim.iter().any(|q| q[3] < 250 || (0..3).any(|n| (q[n] - tile[n]).abs() > 24)) {
+        return None;
+    }
+    let far: i32 = tile.iter().map(|t| (255 - t) * (255 - t)).sum();
+    if far < 90 * 90 {
+        return None;
+    }
+    let (mut bgra, mut drawn) = (vec![0u8; w * h * 4], 0);
+    // The edge of the tile often has a light rim of its own.
+    for y in h / 12..h - h / 12 {
+        for x in w / 12..w - w / 12 {
+            let q = at(x, y);
+            let white = (0..3).map(|n| (q[n] - tile[n]) * (255 - tile[n])).sum::<i32>() as f32 / far as f32;
+            let a = ((white - 0.16) / 0.72).clamp(0.0, 1.0) * q[3] as f32 / 255.0;
+            drawn += usize::from(a > 0.5);
+            let out = &mut bgra[(y * w + x) * 4..][..4];
+            for n in 0..3 {
+                out[n] = (tile[n] as f32 * a).round() as u8;
+            }
+            out[3] = (a * 255.0).round() as u8;
+        }
+    }
+    (3..60).contains(&(drawn * 100 / (w * h))).then(|| trim(Pixels { w: p.w, h: p.h, bgra }))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_drawing_leaves_its_tile() {
+        const ORANGE: [u8; 4] = [68, 106, 219, 255];
+        let mut p = Pixels { w: 48, h: 48, bgra: ORANGE.repeat(48 * 48) };
+        assert!(off_tile(&p).is_none(), "nothing drawn");
+        for y in 16..32 {
+            for x in 16..32 {
+                p.bgra[(y * 48 + x) * 4..][..4].fill(255);
+            }
+        }
+        let m = off_tile(&p).unwrap();
+        assert_eq!((m.w, m.h), (16, 16));
+        assert!(m.bgra.as_chunks::<4>().0.iter().all(|q| *q == ORANGE));
+        // No tile, a white one, one of two colours.
+        let clear = Pixels { w: 48, h: 48, bgra: vec![0; 48 * 48 * 4] };
+        let white = Pixels { w: 48, h: 48, bgra: vec![255; 48 * 48 * 4] };
+        p.bgra[..48 * 24 * 4].copy_from_slice(&[200, 40, 40, 255].repeat(48 * 24));
+        assert!([clear, white, p].iter().all(|p| off_tile(p).is_none()));
+        assert!(off_tile(&Pixels { w: 4, h: 4, bgra: vec![9; 64] }).is_none());
+    }
     #[test]
     fn trimming_keeps_the_drawing() {
         let mut p = Pixels { w: 32, h: 32, bgra: vec![0; 32 * 32 * 4] };
@@ -251,5 +315,12 @@ mod tests {
         p.blur(6);
         assert!(p.bgra.iter().all(|v| *v == 100));
         assert_eq!(p.shrink(4, 4).bgra, vec![100; 64]);
+    }
+    #[test]
+    fn only_white_pictures_turn_black() {
+        let p = |bgra: [u8; 8]| Pixels { w: 2, h: 1, bgra: bgra.to_vec() };
+        assert_eq!(inked(p([255, 255, 255, 255, 120, 120, 120, 128])).bgra, [0, 0, 0, 255, 0, 0, 0, 128]);
+        let blue = p([255, 80, 20, 255, 255, 255, 255, 255]);
+        assert_eq!(inked(p([255, 80, 20, 255, 255, 255, 255, 255])).bgra, blue.bgra);
     }
 }

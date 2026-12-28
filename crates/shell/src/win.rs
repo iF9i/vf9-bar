@@ -55,6 +55,8 @@ pub enum Ev {
     /// The screen went on or off, or the session was locked or unlocked.
     Visible(bool),
     Power,
+    /// Something was plugged in or pulled out.
+    Devices,
     /// Active Windows power plan changed.
     PowerScheme,
     Explorer,
@@ -259,6 +261,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 }
                 _ => push(Ev::Power),
             },
+            WM_DEVICECHANGE => push(Ev::Devices),
             WM_WTSSESSION_CHANGE => match w.0 as u32 {
                 WTS_SESSION_LOCK => push(Ev::Visible(false)),
                 WTS_SESSION_UNLOCK => push(Ev::Visible(true)),
@@ -376,6 +379,12 @@ pub fn visible(h: isize, on: bool) {
 pub fn raise(h: isize) {
     unsafe {
         let _ = SetWindowPos(hwnd(h), Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
+    }
+}
+/// Right behind another window.
+pub fn lower(h: isize, below: isize) {
+    unsafe {
+        let _ = SetWindowPos(hwnd(h), Some(hwnd(below)), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE | SWP_NOOWNERZORDER);
     }
 }
 pub fn destroy(h: isize) {

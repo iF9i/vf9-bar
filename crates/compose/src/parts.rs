@@ -256,6 +256,53 @@ pub fn soft_edges(gfx: &Gfx, strip: &Layer, scroller: &Visual, y: f32, view: f32
     strip.visual.SetBrush(&b)
 }
 
+/// Light that passes over places which wait for their content, over all of them in one sweep.
+pub struct Shimmer {
+    pub visual: SpriteVisual,
+    _places: Layer,
+}
+impl Shimmer {
+    /// `places` with their radius. `back`: from right to left.
+    pub fn new(gfx: &Rc<Gfx>, places: &[(Rect, f32)], scale: f32, light: Color, back: bool) -> Result<Shimmer> {
+        let c = &gfx.compositor;
+        let all = places.iter().map(|p| p.0).reduce(|a, b| rect(a.x.min(b.x), a.y.min(b.y), a.right().max(b.right()) - a.x.min(b.x), a.bottom().max(b.bottom()) - a.y.min(b.y))).unwrap_or_default();
+        let shape = gfx.layer()?;
+        shape.paint(all.w / scale, all.h / scale, scale, |p| {
+            // The places are where they are on the screen already.
+            p.flip = false;
+            for (r, q) in places {
+                p.fill(rect((r.x - all.x) / scale, (r.y - all.y) / scale, r.w / scale, r.h / scale), q / scale, light);
+            }
+        })?;
+        let band = (all.w * 0.7).max(120.0 * scale);
+        let g = c.CreateLinearGradientBrush()?;
+        g.SetMappingMode(CompositionMappingMode::Absolute)?;
+        g.SetStartPoint(v2(0.0, 0.0))?;
+        g.SetEndPoint(v2(band, 0.0))?;
+        for (at, a) in [(0.0, 0.0), (0.5, 1.0), (1.0, 0.0)] {
+            g.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(at, ui_color(Color::WHITE.alpha(a)))?)?;
+        }
+        let b = c.CreateMaskBrush()?;
+        b.SetSource(shape.brush())?;
+        b.SetMask(&g)?;
+        let visual = c.CreateSpriteVisual()?;
+        visual.SetSize(v2(all.w, all.h))?;
+        visual.SetOffset(v3(all.x, all.y))?;
+        visual.SetBrush(&b)?;
+        let (from, to) = if back { (all.w, -band) } else { (-band, all.w) };
+        let a = c.CreateVector2KeyFrameAnimation()?;
+        let ease = c.CreateCubicBezierEasingFunction(v2(0.4, 0.0), v2(0.6, 1.0))?;
+        a.InsertKeyFrame(0.0, v2(from, 0.0))?;
+        // A short rest between two sweeps.
+        a.InsertKeyFrameWithEasingFunction(0.8, v2(to, 0.0), &ease)?;
+        a.InsertKeyFrame(1.0, v2(to, 0.0))?;
+        a.SetDuration(span(Duration::from_millis(1500)))?;
+        a.SetIterationBehavior(AnimationIterationBehavior::Forever)?;
+        g.StartAnimation(h!("Offset"), &a)?;
+        Ok(Shimmer { visual, _places: shape })
+    }
+}
+
 /// The blinking line in a text field.
 pub struct Caret {
     pub visual: SpriteVisual,

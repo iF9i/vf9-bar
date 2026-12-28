@@ -2,9 +2,13 @@
 //!
 //! Slow or blocking calls run on worker threads and report back through a `Post` closure.
 //! Nothing here knows about the interface.
+pub mod ai;
 pub mod apps;
 pub mod audio;
+pub mod batteries;
+pub mod checks;
 pub mod clipboard;
+pub mod drives;
 pub mod files;
 pub mod gpu;
 pub mod image;
@@ -18,10 +22,12 @@ mod pdh;
 pub mod power;
 pub mod privacy;
 pub mod secret;
-mod sensors;
+pub mod sensors;
+pub mod spotify;
 pub mod sqlite;
 pub mod stats;
 pub mod taskbar;
+pub mod tool;
 pub mod tray;
 pub mod util;
 pub mod wallpaper;

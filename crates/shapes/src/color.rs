@@ -23,6 +23,16 @@ impl Color {
         let m = |a: f32, b: f32| a + (b - a) * t;
         Color { r: m(self.r, o.r), g: m(self.g, o.g), b: m(self.b, o.b), a: m(self.a, o.a) }
     }
+    /// Cover and wallpaper colours already stand out on dark glass.
+    pub fn for_glass(mut self, dark: bool) -> Color {
+        if !dark {
+            // Something dark behind it makes light glass greyer than white.
+            while self.contrast(rgb(0xdcdce2)) < 4.5 {
+                self = self.mix(Color::BLACK, 0.06);
+            }
+        }
+        self
+    }
     pub fn luminance(self) -> f32 {
         let f = |c: f32| if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) };
         0.2126 * f(self.r) + 0.7152 * f(self.g) + 0.0722 * f(self.b)
@@ -177,10 +187,7 @@ impl Palette {
             // White glass needs more body than black, or a dark wallpaper makes it look dirty.
             let strength = 1.0 - (1.0 - strength) * 0.62;
             let base = Color::from_hsl(h, 0.30, 0.97);
-            let mut accent = accent;
-            while accent.contrast(Color::WHITE) < 4.5 {
-                accent = accent.mix(Color::BLACK, 0.06);
-            }
+            let accent = accent.for_glass(dark);
             Self {
                 dark,
                 text: rgb(0x16161a),
@@ -197,9 +204,9 @@ impl Palette {
                 tint: (base.alpha(strength), base.mix(Color::from_hsl(h, 0.35, 0.9), 0.6).alpha((strength + 0.06).min(0.97))),
                 solid: Color::from_hsl(h, 0.16, 0.95),
                 rim: Color::WHITE.alpha(0.7),
-                good: rgb(0x147a3a),
-                warn: rgb(0xa64b07),
-                bad: rgb(0xc81e1e),
+                good: rgb(0x0e6630),
+                warn: rgb(0x8a3d04),
+                bad: rgb(0xad1717),
             }
         }
     }
@@ -215,7 +222,9 @@ mod tests {
         for dark in [true, false] {
             for accent in [0x3ea0ff, 0xffa51f, 0xf472b6, 0x4ade80] {
                 let p = Palette::new(dark, rgb(accent), 0.62);
-                for ground in [p.solid, over(p.card, p.solid)] {
+                // Dark glass only gets darker.
+                let glass = if dark { p.solid } else { over(p.tint.0, rgb(0x808080)) };
+                for ground in [p.solid, over(p.card, p.solid), glass, over(p.card, glass)] {
                     for (name, c) in [("text", p.text), ("dim", p.dim), ("faint", p.faint), ("good", p.good), ("warn", p.warn), ("bad", p.bad)] {
                         let k = over(c, ground).contrast(ground);
                         assert!(k >= 4.5, "{name} on {}: {k:.2}", if dark { "dark" } else { "light" });

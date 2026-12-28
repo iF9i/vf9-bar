@@ -12,6 +12,13 @@ pub struct Sensors {
     pub fan: Option<u32>,
 }
 
+/// HWiNFO may know only the speed of the fan.
+pub fn programs(hwinfo: Option<Sensors>, core_temp: impl FnOnce() -> Option<Sensors>) -> Sensors {
+    let mut s = hwinfo.unwrap_or_default();
+    s.temperature = s.temperature.or_else(|| core_temp()?.temperature);
+    s
+}
+
 /// What a sensor says when it is not there is often 0 or 255.
 pub fn celsius(v: f64) -> Option<f32> {
     (1.0..=125.0).contains(&v).then_some(v as f32)
@@ -166,6 +173,13 @@ mod tests {
         )
     }
 
+    #[test]
+    fn a_fan_does_not_hide_the_temperature() {
+        let fan = shared(&["Board"], &[(3, 0, "CPU", b"RPM", 900.0)]);
+        let other = || Some(Sensors { temperature: Some(57.0), fan: None });
+        assert_eq!(programs(hwinfo(&fan, 500), other), Sensors { temperature: Some(57.0), fan: Some(900) });
+        assert_eq!(programs(hwinfo(&ryzen(), 500), || panic!()).temperature, Some(61.625));
+    }
     #[test]
     fn hwinfo_tells_the_processor_from_the_rest() {
         let b = ryzen();

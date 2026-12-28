@@ -4,7 +4,6 @@ use crate::ui::*;
 use smooth_core::config::{Edge, Screens, Theme};
 use smooth_core::i18n::tr;
 use smooth_core::{rect, Rect};
-use std::rc::Rc;
 
 pub const SIZE: (f32, f32) = (520.0, 560.0);
 
@@ -26,13 +25,10 @@ pub fn draw(ui: &mut Ui, step: u8) {
             a.cut_top(62.0);
             ui.text(&tr("This is {}").replace("{}", smooth_core::APP), a.cut_top(36.0), ty::HERO, 600, c.text);
             a.cut_top(6.0);
-            let h = ui.para(tr("A floating bar instead of the taskbar, and one pill in the middle that turns into whatever you need: music, search, notes, a timer."), a, ty::HEAD, c.dim);
+            let h = ui.para(tr("A floating bar in place of the taskbar, with music, search, notes and a timer in the middle."), a, ty::HEAD, c.dim);
             a.cut_top(h + 20.0);
             for (gl, t) in [
-                (
-                    g::KEYBOARD,
-                    if st.cfg.bar.screens == Screens::Others { tr("The main screen keeps the Windows taskbar, and Windows keeps its keys.") } else { tr("The Windows key opens Start and search") },
-                ),
+                (g::KEYBOARD, if st.cfg.bar.screens == Screens::Others { tr("The main screen keeps the Windows taskbar and its keys.") } else { tr("The Windows key opens Start and search") }),
                 (g::SHIELD, tr("No account, no tracking, everything stays on this PC")),
                 (g::RESTART, tr("Right-click the clock, then Quit: your taskbar is back")),
             ] {
@@ -47,7 +43,7 @@ pub fn draw(ui: &mut Ui, step: u8) {
             head(ui, &mut a, tr("How should it look?"), tr("You can change all of this later in settings."));
             ui.text(tr("Theme"), a.cut_top(26.0), ty::SMALL, 600, c.dim);
             let t = st.cfg.look.theme;
-            let set = |t: Theme| Act::Set(Rc::new(move |c| c.look.theme = t));
+            let set = |t: Theme| Act::Set(Change::new(move |c| c.look.theme = t));
             ui.segments(
                 a.cut_top(42.0),
                 &[(tr("Dark").into(), t == Theme::Dark, set(Theme::Dark)), (tr("Light").into(), t == Theme::Light, set(Theme::Light)), (tr("Like Windows").into(), t == Theme::Auto, set(Theme::Auto))],
@@ -55,13 +51,13 @@ pub fn draw(ui: &mut Ui, step: u8) {
             a.cut_top(14.0);
             ui.text(tr("Place on the screen"), a.cut_top(26.0), ty::SMALL, 600, c.dim);
             let e = st.cfg.bar.edge;
-            let set = |e: Edge| Act::Set(Rc::new(move |c| c.bar.edge = e));
+            let set = |e: Edge| Act::Set(Change::new(move |c| c.bar.edge = e));
             ui.segments(a.cut_top(42.0), &[(tr("Bottom").into(), e == Edge::Bottom, set(Edge::Bottom)), (tr("Top").into(), e == Edge::Top, set(Edge::Top))]);
             if st.monitors > 1 {
                 a.cut_top(14.0);
                 ui.text(tr("Screens"), a.cut_top(26.0), ty::SMALL, 600, c.dim);
                 let s = st.cfg.bar.screens;
-                let set = |s: Screens| Act::Set(Rc::new(move |c| c.bar.screens = s));
+                let set = |s: Screens| Act::Set(Change::new(move |c| c.bar.screens = s));
                 let choice = |name: &str, x: Screens| (name.to_string(), s == x, set(x));
                 ui.segments(a.cut_top(42.0), &[choice(tr("Every screen"), Screens::All), choice(tr("Other screens"), Screens::Others), choice(tr("Main screen"), Screens::Main)]);
             }
@@ -83,25 +79,25 @@ pub fn draw(ui: &mut Ui, step: u8) {
             let r = a.cut_top(52.0);
             ui.card(r);
             ui.text(tr("Show the next prayer on the bar"), r.inset(16.0, 0.0), ty::BODY, 600, c.text);
-            ui.toggle(r, 16.0, round::CARD, on, tr("Show the next prayer on the bar"), Act::Set(Rc::new(|c| c.prayer.on ^= true)));
+            ui.toggle(r, 16.0, round::CARD, on, tr("Show the next prayer on the bar"), Act::Set(Change::new(|c| c.prayer.on ^= true)));
             a.cut_top(16.0);
             if on {
                 match &st.cfg.weather.town {
                     Some(t) => {
                         let mut r = a.cut_top(40.0);
-                        ui.button(r.cut_right(110.0), None, tr("Remove"), Kind::Quiet, Act::Set(Rc::new(|c| c.weather.town = None)));
+                        ui.button(r.cut_right(110.0), None, tr("Remove"), Kind::Quiet, Act::Set(Change::new(|c| c.weather.town = None)));
                         ui.text(&t.name, r, ty::HEAD, 600, c.text);
                         ui.text(&t.region, a.cut_top(20.0), ty::SMALL, 400, c.dim);
                     }
                     None => {
                         ui.field(a.cut_top(40.0), Field::Town, tr("Search for a town"), None, ty::BODY);
                         a.cut_top(8.0);
-                        for t in st.towns.iter().take(4) {
+                        for t in st.towns.iter().flat_map(|v| v.iter().flatten()).take(4) {
                             let label = if t.region.is_empty() { t.name.clone() } else { format!("{} · {}", t.name, t.region) };
                             ui.button(a.cut_top(36.0), None, &label, Kind::Quiet, Act::Town(t.clone()));
                             a.cut_top(4.0);
                         }
-                        let none = st.no_town && st.draft(Field::Town).trim().chars().count() >= 2;
+                        let none = st.towns.as_ref().is_some_and(|r| r.as_ref().map_or(true, |v| v.is_empty())) && st.draft(Field::Town).trim().chars().count() >= 2;
                         let note = if none { tr("No town of that name. Its English name may work.") } else { tr("Searching for a town needs the internet.") };
                         ui.text(note, a.cut_top(22.0), ty::SMALL, 400, c.dim);
                     }
@@ -115,22 +111,14 @@ pub fn draw(ui: &mut Ui, step: u8) {
             let g = &st.cfg.general;
             type Row<'a> = (&'a str, &'a str, bool, Act);
             let rows: [Row; 3] = [
-                (tr("Replace the taskbar"), tr("The Windows taskbar hides while this runs"), g.replace_taskbar, Act::Set(Rc::new(|c| c.general.replace_taskbar ^= true))),
-                (tr("Windows key and Alt+Tab"), tr("Open Start and the window switcher from here"), g.win_key && g.alt_tab, {
+                (tr("Replace the taskbar"), tr("The Windows taskbar hides while this runs"), g.replace_taskbar, Act::Set(Change::new(|c| c.general.replace_taskbar ^= true))),
+                (tr("Windows key and Alt + Tab"), tr("Open Start and the window switcher from here"), g.win_key && g.alt_tab, {
                     let on = !(g.win_key && g.alt_tab);
-                    Act::Set(Rc::new(move |c| (c.general.win_key, c.general.alt_tab) = (on, on)))
+                    Act::Set(Change::new(move |c| (c.general.win_key, c.general.alt_tab) = (on, on)))
                 }),
                 (tr("Start with Windows"), tr("Be there right after signing in"), st.autostart, Act::Autostart(!st.autostart)),
             ];
-            for (t, s, on, act) in rows {
-                let r = a.cut_top(60.0).inset(0.0, 4.0);
-                ui.card(r);
-                let pad = 16.0;
-                let q = r.inset(pad, 0.0);
-                ui.text(t, rect(q.x, q.y + 7.0, q.w - 60.0, 20.0), ty::BODY, 600, c.text);
-                ui.text(s, rect(q.x, q.y + 27.0, q.w - 60.0, 18.0), ty::SMALL, 400, c.dim);
-                ui.toggle(r, pad, round::CARD, on, t, act);
-            }
+            super::settings::switches(ui, a, rows);
             ui.button(foot.cut_right(110.0).inset(6.0, 0.0), None, tr("Back"), Kind::Quiet, Act::Open(What::Welcome(2)));
             ui.button(next, None, tr("Start"), Kind::Primary, Act::Close);
         }

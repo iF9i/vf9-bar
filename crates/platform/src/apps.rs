@@ -542,6 +542,43 @@ impl Drop for Source {
 fn known_dir(id: &GUID) -> Option<PathBuf> {
     unsafe { SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok().map(take).filter(|p| !p.is_empty()).map(PathBuf::from) }
 }
+
+/// A portable copy must leave the installed one's shortcut alone.
+pub(crate) fn shortcut_icon(id: u16) {
+    let Some(dir) = known_dir(&FOLDERID_Programs) else { return };
+    let Ok(exe) = std::env::current_exe() else { return };
+    let Some(exe) = exe.to_str() else { return };
+    let _ = set_icon(&dir.join("VF9 Bar.lnk"), exe, id);
+}
+
+fn set_icon(path: &Path, exe: &str, id: u16) -> Result<bool> {
+    if !path.symlink_metadata().is_ok_and(|m| m.is_file()) {
+        return Ok(false);
+    }
+    unsafe {
+        let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+        let file: IPersistFile = link.cast()?;
+        let at = HSTRING::from(path.as_os_str());
+        file.Load(&at, STGM_READ)?;
+        let mut target = [0; 1024];
+        link.GetPath(&mut target, std::ptr::null_mut(), 0)?;
+        if !crate::util::text(&target).eq_ignore_ascii_case(exe) {
+            return Ok(false);
+        }
+        let (mut icon, mut index) = ([0; 1024], 0);
+        link.GetIconLocation(&mut icon, &mut index)?;
+        // A negative index names a resource, independent of its place in the file.
+        let wanted = -i32::from(id);
+        if index == wanted && crate::util::text(&icon).eq_ignore_ascii_case(exe) {
+            return Ok(false);
+        }
+        link.SetIconLocation(&HSTRING::from(exe), wanted)?;
+        file.Save(&at, true)?;
+        SHChangeNotify(SHCNE_UPDATEITEM, SHCNF_PATHW, Some(at.as_ptr().cast()), None);
+        Ok(true)
+    }
+}
+
 fn steam_dirs() -> Vec<PathBuf> {
     steam_libs().into_iter().map(|l| l.join("steamapps")).filter(|d| d.is_dir()).take(8).collect()
 }
@@ -638,6 +675,32 @@ mod tests {
             let _ = CloseHandle(stop);
         }
         let _ = std::fs::remove_dir_all(&dir);
+    }
+    #[test]
+    fn only_our_shortcut_changes_and_only_when_needed() -> Result<()> {
+        let at = std::env::temp_dir().join(format!("birdbar-icon-{}.lnk", std::process::id()));
+        let exe = std::env::current_exe().unwrap();
+        let exe = exe.to_str().unwrap();
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+            assert!(!set_icon(&at, exe, 101)?);
+            let link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+            link.SetPath(&HSTRING::from(exe))?;
+            let file: IPersistFile = link.cast()?;
+            let path = HSTRING::from(at.as_os_str());
+            file.Save(&path, true)?;
+            assert!(!set_icon(&at, r"C:\Other\birdbar.exe", 102)?);
+            assert!(set_icon(&at, exe, 102)?);
+            assert!(!set_icon(&at, exe, 102)?);
+            assert!(set_icon(&at, exe, 101)?);
+            file.Load(&path, STGM_READ)?;
+            let (mut icon, mut index) = ([0; 1024], 0);
+            link.GetIconLocation(&mut icon, &mut index)?;
+            std::fs::remove_file(at).unwrap();
+            assert!(crate::util::text(&icon).eq_ignore_ascii_case(exe));
+            assert_eq!(index, -101);
+        }
+        Ok(())
     }
     #[test]
     fn a_shortcut_keeps_its_arguments() {

@@ -29,6 +29,13 @@ pub fn folded(s: &str) -> String {
 /// The Arabic article is written together with its word, and typed or not.
 const THE: [char; 2] = ['ا', 'ل'];
 
+/// Whether every word of `query` begins a word of `text`. Longer ones may also stand inside one, as "bar" does in "taskbar".
+pub fn mentions(query: &str, text: &str) -> bool {
+    let text = folded(text);
+    let begins = |q: &str| text.match_indices(q).any(|(i, _)| q.chars().count() > 2 || !text[..i].ends_with(char::is_alphanumeric));
+    folded(query).split_whitespace().all(|q| begins(q) || q.strip_prefix("ال").is_some_and(|q| q.chars().count() > 2 && begins(q)))
+}
+
 /// Higher is better; `None` when `query` does not match. Every query word must match somewhere.
 pub fn score(query: &str, name: &str) -> Option<i32> {
     let name: Vec<char> = arabic::digits(name).chars().filter(|c| !arabic::mark(*c)).collect();
@@ -146,6 +153,12 @@ mod tests {
     use super::*;
     fn best<'a>(q: &str, names: &[&'a str]) -> Option<&'a str> {
         names.iter().filter_map(|n| score(q, n).map(|s| (s, *n))).max_by_key(|x| x.0).map(|x| x.1)
+    }
+    #[test]
+    fn settings_are_found_by_what_they_say() {
+        assert!(mentions("clo sec", "Clock Show seconds") && mentions("BAR", "Replace the taskbar") && mentions("", "x"));
+        assert!(!mentions("ar", "Replace the taskbar") && !mentions("clock town", "Clock"));
+        assert!(mentions("شريط", "الشريط") && mentions("الشريط", "مكان شريط") && mentions("jezyk", "Język"));
     }
     #[test]
     fn ranks() {

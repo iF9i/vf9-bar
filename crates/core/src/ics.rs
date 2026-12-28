@@ -184,6 +184,29 @@ fn length(v: &str) -> Option<i64> {
     (any && num.is_empty()).then_some(total)
 }
 
+/// Also the file name of the saved copy.
+pub fn address_id(s: &str) -> u64 {
+    s.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3))
+}
+
+/// Even a short path or file name can be a private key. Use part of the copy's name instead.
+pub fn label(url: &str) -> String {
+    let host = url
+        .strip_prefix("https://")
+        .and_then(|s| s.split(['/', '?', '#', '\\']).next())
+        .and_then(|s| s.rsplit('@').next())
+        // A private address can even have a key in a subdomain.
+        .filter(|s| matches!(*s, "calendar.google.com" | "outlook.live.com" | "outlook.office365.com" | "outlook.office.com" | "icloud.com" | "calendars.icloud.com"))
+        .unwrap_or("…");
+    format!("{host}  {:08x}", address_id(url) as u32)
+}
+
+/// An empty calendar is valid. A partial download must not replace a saved copy.
+pub fn is_calendar(text: &str) -> bool {
+    let mut lines = text.trim_start_matches('\u{feff}').trim().lines();
+    lines.next() == Some("BEGIN:VCALENDAR") && lines.next_back() == Some("END:VCALENDAR")
+}
+
 /// Everything touching `from..to` (days, `to` excluded). `to_local` turns UTC seconds into local ones.
 pub fn events(text: &str, from: Date, to: Date, to_local: &dyn Fn(i64) -> i64) -> Vec<Event> {
     let unfolded = text.replace("\r\n", "\n").replace("\n ", "").replace("\n\t", "");
@@ -598,6 +621,22 @@ mod tests {
         for bad in ["P1M", "PT", "P", "-PT1H", "PT1H5", "PTXH"] {
             assert_eq!(len(&format!("DTSTART:20261222T090000\r\nDURATION:{bad}")), [0], "{bad}");
         }
+    }
+    #[test]
+    fn private_addresses_have_distinct_labels() {
+        let a = label("https://name:secret@calendar.google.com/secret.ics?secret");
+        let b = label("https://calendar.google.com?secret");
+        assert_ne!(a, b);
+        assert!(a.contains("calendar.google.com") && b.contains("calendar.google.com"));
+        for l in [a, b, label("secret"), label("https://secret.calendar.google.com"), label("https://secret")] {
+            assert!(!l.contains("secret"));
+        }
+    }
+    #[test]
+    fn incomplete_calendars_do_not_replace_good_copies() {
+        assert!(is_calendar("BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n"));
+        assert!(!is_calendar("BEGIN:VCALENDAR\nBEGIN:VEVENT"));
+        assert!(!is_calendar("<html>BEGIN:VCALENDAR</html>"));
     }
     #[test]
     fn garbage_is_harmless() {

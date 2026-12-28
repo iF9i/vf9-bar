@@ -1,5 +1,6 @@
 //! Connection, Wi-Fi networks, Bluetooth.
 use crate::Post;
+use smooth_core::batteries::Kind;
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -24,7 +25,10 @@ pub struct Wifi {
 }
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Bluetooth {
+    /// Windows gives everything that is part of one device the same; empty if it does not know.
+    pub id: String,
     pub name: String,
+    pub kind: Kind,
     pub connected: bool,
     pub battery: Option<u8>,
 }
@@ -41,11 +45,15 @@ pub struct Net {
     pub bluetooth: Option<bool>,
     pub networks: Vec<Wifi>,
     pub scanning: bool,
+    /// Whether a look around has come to its end since Wi-Fi was turned on.
+    pub scanned: bool,
     /// Windows wants the location permission before it lists networks.
     pub blocked: bool,
     /// The network that could not be joined last time.
     pub failed: Option<String>,
     pub devices: Vec<Bluetooth>,
+    /// Whether anybody has looked for them.
+    pub listed: bool,
 }
 #[derive(Clone, Debug)]
 pub enum Cmd {
@@ -287,42 +295,69 @@ fn profile_for(ssid: &str, password: &str, auth: DOT11_AUTH_ALGORITHM, cipher: D
     Some(format!("<?xml version=\"1.0\"?><WLANProfile xmlns=\"http://www.microsoft.com/networking/WLAN/profile/v1\"><name>{s}</name><SSIDConfig><SSID><name>{s}</name></SSID></SSIDConfig><connectionType>ESS</connectionType><connectionMode>{mode}</connectionMode><MSM><security><authEncryption><authentication>{auth_name}</authentication><encryption>{enc_name}</encryption><useOneX>false</useOneX></authEncryption>{key}</security></MSM></WLANProfile>"))
 }
 
-fn paired() -> Vec<Bluetooth> {
+/// Whether two entries are about one device. Names only count when Windows does not know better.
+fn same(a: (&str, &str), b: (&str, &str)) -> bool {
+    if a.0.is_empty() || b.0.is_empty() {
+        a.1 == b.1
+    } else {
+        a.0 == b.0
+    }
+}
+
+pub(crate) fn paired() -> Vec<Bluetooth> {
     const CONNECTED: &HSTRING = h!("System.Devices.Aep.IsConnected");
+    /// Words such as `Input.Mouse`.
+    const CATEGORY: &HSTRING = h!("System.Devices.Aep.Category");
     const BATTERY: &HSTRING = h!("{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2");
+    /// Of an endpoint, and of the parts of the driver.
+    const CONTAINERS: [&HSTRING; 2] = [h!("System.Devices.Aep.ContainerId"), h!("System.Devices.ContainerId")];
+    let container = |d: &DeviceInformation, n: usize| {
+        let id = d.Properties().ok()?.Lookup(CONTAINERS[n]).ok()?.cast::<windows::Foundation::IReference<GUID>>().ok()?.Value().ok()?;
+        (id != GUID::zeroed()).then(|| format!("{id:?}"))
+    };
     let ask = |selector: Result<HSTRING>| -> Result<Vec<Bluetooth>> {
-        let props: windows_collections::IIterable<HSTRING> = vec![CONNECTED.clone()].into();
+        let props: windows_collections::IIterable<HSTRING> = vec![CONNECTED.clone(), CATEGORY.clone(), CONTAINERS[0].clone()].into();
         let all = DeviceInformation::FindAllAsyncAqsFilterAndAdditionalProperties(&selector?, &props)?.join()?;
         Ok(all
             .into_iter()
             .filter_map(|d| {
                 let on = d.Properties().ok()?.Lookup(CONNECTED).ok().and_then(|v| v.cast::<windows::Foundation::IReference<bool>>().ok()?.Value().ok()).unwrap_or(false);
-                Some(Bluetooth { name: d.Name().ok()?.to_string(), connected: on, battery: None })
+                let words = d.Properties().ok()?.Lookup(CATEGORY).ok().and_then(|v| {
+                    let mut words = Array::new();
+                    v.cast::<windows::Foundation::IPropertyValue>().ok()?.GetStringArray(&mut words).ok()?;
+                    Some(words.iter().map(HSTRING::to_string).collect::<Vec<_>>().join(" "))
+                });
+                let name = d.Name().ok()?.to_string();
+                let kind = Kind::named(&format!("{} {name}", words.unwrap_or_default()));
+                Some(Bluetooth { id: container(&d, 0).unwrap_or_default(), name, kind, connected: on, battery: None })
             })
             .collect())
     };
     let mut out = ask(BluetoothDevice::GetDeviceSelectorFromPairingState(true)).unwrap_or_default();
     for d in ask(BluetoothLEDevice::GetDeviceSelectorFromPairingState(true)).unwrap_or_default() {
-        match out.iter_mut().find(|o| o.name == d.name) {
+        // Many are paired in both ways.
+        match out.iter_mut().find(|o| same((&o.id, &o.name), (&d.id, &d.name))) {
             Some(o) => o.connected |= d.connected,
             None => out.push(d),
         }
     }
-    // Battery levels hang on a driver-level device with a similar name.
+    // Battery levels hang on a part of the driver.
     if out.iter().any(|d| d.connected) {
-        let levels = || -> Result<Vec<(String, u8)>> {
-            let props: windows_collections::IIterable<HSTRING> = vec![BATTERY.clone()].into();
+        let levels = || -> Result<Vec<(String, String, u8)>> {
+            let props: windows_collections::IIterable<HSTRING> = vec![BATTERY.clone(), CONTAINERS[1].clone()].into();
             let all = DeviceInformation::FindAllAsyncWithKindAqsFilterAndAdditionalProperties(h!("System.Devices.DeviceInstanceId:~<\"BTH\""), &props, DeviceInformationKind::Device)?.join()?;
             Ok(all
                 .into_iter()
                 .filter_map(|d| {
                     let v = d.Properties().ok()?.Lookup(BATTERY).ok()?.cast::<windows::Foundation::IReference<u8>>().ok()?.Value().ok()?;
-                    Some((d.Name().ok()?.to_string(), v))
+                    Some((container(&d, 1).unwrap_or_default(), d.Name().ok()?.to_string(), v))
                 })
                 .collect())
         };
-        for (name, v) in levels().unwrap_or_default() {
-            if let Some(d) = out.iter_mut().find(|d| d.connected && name.starts_with(&d.name)) {
+        for (id, name, v) in levels().unwrap_or_default() {
+            // Its part of the driver has a longer name; of several that fit, the closest is meant.
+            let fits = |d: &&mut Bluetooth| d.connected && if id.is_empty() || d.id.is_empty() { name.starts_with(&d.name) } else { d.id == id };
+            if let Some(d) = out.iter_mut().filter(fits).max_by_key(|d| d.name.len()) {
                 d.battery = Some(v.min(100));
             }
         }
@@ -364,6 +399,7 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
                     // An answer can arrive just after its timeout, even during another scan.
                     if let Some(done) = pending.take_if(|s| s.notice.until == until) {
                         done.wlan.read(&mut net);
+                        net.scanned = true;
                     }
                 }
                 Cmd::WifiPower(on) => power(RadioKind::WiFi, on),
@@ -405,17 +441,20 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
             (net.wifi, net.bluetooth) = (on(RadioKind::WiFi), on(RadioKind::Bluetooth));
             if net.wifi != Some(true) {
                 pending = None;
+                net.scanned = false;
             } else if scan && pending.is_none() {
                 if let Some(w) = Wlan::open() {
                     w.read(&mut net);
                     if !net.blocked {
                         pending = Scan::start(w, own.clone());
+                        net.scanned |= pending.is_none();
                     }
                 }
             }
             net.scanning = pending.is_some();
             if devices {
                 net.devices = if net.bluetooth == Some(true) { paired() } else { vec![] };
+                net.listed = true;
             }
             if last.as_ref() != Some(&net) {
                 last = Some(net.clone());
@@ -438,6 +477,13 @@ fn later(tx: &Sender<Cmd>, ms: u64, c: Cmd) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn names_do_not_make_two_devices_one() {
+        assert!(same(("1", "Headphones"), ("1", "LE_Headphones")));
+        assert!(!same(("1", "Headphones"), ("2", "Headphones")));
+        assert!(same(("", "Headphones"), ("2", "Headphones")) && !same(("", "Headphones"), ("", "Mouse")));
+    }
 
     #[test]
     fn read_again_only_when_our_adapter_finishes_scanning() {

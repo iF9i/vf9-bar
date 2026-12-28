@@ -1,11 +1,14 @@
 //! Work done away from the interface: files, network, pictures. Each job sends its result back.
 use smooth_core::color::Color;
+use smooth_core::config::PcAlerts;
 use smooth_core::date::{self, Date};
 use smooth_core::feeds::{self, Town, Weather};
 use smooth_core::i18n::tr;
 use smooth_core::ics::{self, Event};
+use smooth_core::pc_alerts::{Found, Scope};
 use smooth_core::removal::Remove;
 use smooth_core::stash::{is_shot, Picture, StashKind};
+use smooth_core::usage::{Plan, Reset, Service, Trouble};
 use smooth_platform as os;
 use smooth_platform::image::Pixels;
 use smooth_platform::util::{data_dir, hwnd, thread, to_local};
@@ -25,6 +28,7 @@ pub enum Msg {
     Key(os::keys::Key),
     Track(Option<os::media::Track>),
     Players(Vec<os::media::Player>),
+    Spotify(os::spotify::Event),
     Levels([f32; os::audio::BANDS]),
     Sound(os::audio::Sound),
     Net(os::net::Net),
@@ -34,13 +38,18 @@ pub enum Msg {
     Notes(os::notify::Event),
     Tray(os::tray::Event),
     Windows(os::wins::Change),
-    Stats(os::stats::Stats, Option<Vec<os::stats::Process>>),
+    Stats(os::stats::Ask, os::stats::Stats, os::stats::Tops),
+    /// The batteries of wireless devices, and which wish this answers.
+    Batteries((u64, Vec<smooth_core::batteries::Device>)),
+    /// What a look at the computer itself has found.
+    Checked(Scope, Found),
     Copied(Copied),
     /// The pointer moves with something dragged out of the stash.
     Dragged,
     /// It has been let go; `true` when somebody took it.
     Taken(bool),
     Icon(String, Option<Pixels>),
+    SkippedCover(String),
     /// An app with that name could not open what was dropped on it.
     NotOpened(String),
     /// The id and the name of an app that is gone, or what went wrong.
@@ -54,10 +63,10 @@ pub enum Msg {
     Recent(Vec<(String, String)>),
     Files(String, Vec<os::files::Hit>),
     Weather(Option<Weather>),
-    /// `None` when nobody knows a town of that name.
-    Towns(Option<Vec<Town>>),
+    /// The search that asked, and its answer. None if unreachable.
+    Towns(u64, Option<Vec<Town>>),
     /// The addresses they came from, and what was in them.
-    Events(Vec<String>, Vec<Event>),
+    Events(Vec<String>, Vec<Event>, Vec<bool>),
     /// A small picture of the desktop, its colour, and blurred ones for glass, by screen.
     Wallpaper(Pixels, Option<Color>, Vec<(isize, Pixels)>),
     /// What GitHub knows about new versions.
@@ -68,6 +77,11 @@ pub enum Msg {
     Updated(Result<PathBuf, String>),
     Wallpapers(Vec<String>),
     ChosenIcon(String, Option<String>),
+    /// What an AI service says about its limits.
+    Ai(Service, Result<Vec<Plan>, Trouble>),
+    /// A message has gone to this account: whether it was answered, and the limits after it.
+    Warmed(String, bool, Vec<Result<Vec<Plan>, Trouble>>),
+    AiReset(Option<Reset>),
     /// Colour under the pointer while picking; `true` when it was clicked.
     Picked(Option<(Color, i32, i32, bool)>),
 }
@@ -104,23 +118,43 @@ impl Link {
 }
 
 /// Loads pictures. Windows takes some 35 ms for one icon of a store app, hence several threads.
-pub struct Loader(Sender<(String, Option<isize>)>);
+pub struct Loader {
+    tx: Sender<(String, Option<isize>, u64)>,
+    covers: Arc<AtomicU64>,
+    pending: std::collections::HashSet<String>,
+}
 impl Loader {
     pub fn new(link: &Link) -> Loader {
-        let (tx, rx) = channel::<(String, Option<isize>)>();
+        let (tx, rx) = channel::<(String, Option<isize>, u64)>();
+        let covers = Arc::new(AtomicU64::new(0));
         let rx = Arc::new(Mutex::new(rx));
         for _ in 0..4 {
-            let (rx, link) = (rx.clone(), link.clone());
+            let (rx, link, covers) = (rx.clone(), link.clone(), covers.clone());
             thread("pictures", move || loop {
-                let Ok((key, window)) = rx.lock().unwrap().recv() else { return };
+                let Ok((key, window, id)) = rx.lock().unwrap().recv() else { return };
+                if key.starts_with(crate::icons::COVER) && id != covers.load(SeqCst) {
+                    link.send(Msg::SkippedCover(key));
+                    continue;
+                }
                 let p = crate::icons::load(&key, window);
                 link.send(Msg::Icon(key, p));
             });
         }
-        Loader(tx)
+        Loader { tx, covers, pending: Default::default() }
     }
-    pub fn load(&self, key: String, window: Option<isize>) {
-        let _ = self.0.send((key, window));
+    pub fn stop_covers(&self) {
+        self.covers.fetch_add(1, SeqCst);
+    }
+    pub fn pending(&self) -> &std::collections::HashSet<String> {
+        &self.pending
+    }
+    pub fn done(&mut self, key: &str) {
+        self.pending.remove(key);
+    }
+    pub fn load(&mut self, key: String, window: Option<isize>) {
+        if self.pending.insert(key.clone()) || window.is_some() {
+            let _ = self.tx.send((key, window, self.covers.load(SeqCst)));
+        }
     }
 }
 
@@ -208,17 +242,17 @@ pub fn stats(link: &Link) -> Sender<os::stats::Ask> {
                 ask = next;
             }
             let now = s.sample(ask);
-            let list = match ask.top {
-                Some(by) => Some(s.top(6, by)),
-                None => {
-                    s.clear_top();
-                    None
-                }
-            };
-            link.send(Msg::Stats(now, list));
+            let tops = s.tops(6, ask);
+            link.send(Msg::Stats(ask, now, tops));
         }
     });
     tx
+}
+
+/// See whether something is wrong with the computer itself.
+pub fn checks(link: &Link, scope: Scope, by: PcAlerts) -> bool {
+    let link = link.clone();
+    thread("checks", move || link.send(Msg::Checked(scope, os::checks::look(scope, &by))))
 }
 
 static APPS: AtomicU64 = AtomicU64::new(0);
@@ -320,31 +354,44 @@ pub fn weather(link: &Link, t: &Town) {
     let link = link.clone();
     thread("weather", move || link.send(Msg::Weather(os::web::get(&url).ok().and_then(|j| feeds::weather(&j)))));
 }
-pub fn towns(link: &Link, name: &str) {
+pub fn towns(link: &Link, id: u64, name: &str) -> bool {
     let (link, name) = (link.clone(), smooth_core::search::encode(name));
     let own = smooth_core::i18n::language_code();
     thread("towns", move || {
-        let ask = |l: &str| os::web::get(&format!("https://geocoding-api.open-meteo.com/v1/search?count=6&language={l}&name={name}")).map(|j| feeds::towns(&j)).unwrap_or_default();
+        let ask = |l: &str| os::web::get(&format!("https://geocoding-api.open-meteo.com/v1/search?count=6&language={l}&name={name}")).ok().and_then(|j| feeds::towns(&j));
         // Each language knows its own names of towns, and nobody has to write them in the one of the interface.
-        let found = [own, "en", "ar"].into_iter().enumerate().filter(|(i, l)| *i == 0 || *l != own).map(|(_, l)| ask(l)).find(|t| !t.is_empty());
-        link.send(Msg::Towns(found));
-    });
+        let mut found = None;
+        for language in std::iter::once(own).chain(["en", "ar"].into_iter().filter(|l| *l != own)) {
+            if let Some(towns) = ask(language) {
+                let any = !towns.is_empty();
+                found = Some(towns);
+                if any {
+                    break;
+                }
+            }
+        }
+        link.send(Msg::Towns(id, found));
+    })
 }
 /// Calendars from last year to next year; a calendar that cannot be fetched keeps its last copy.
-pub fn calendars(link: &Link, urls: Vec<String>) {
+pub fn calendars(link: &Link, urls: Vec<String>) -> bool {
     let link = link.clone();
     thread("calendars", move || {
         let today = Date::of(os::util::local_now());
         let dir = data_dir().join("calendars");
-        let copies: Vec<PathBuf> = urls.iter().map(|u| dir.join(format!("{:016x}.ics", hash(u)))).collect();
+        let copies: Vec<PathBuf> = urls.iter().map(|u| dir.join(format!("{:016x}.ics", ics::address_id(u)))).collect();
         // Those of calendars that were taken out of the settings.
         for f in std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|f| f.path()).filter(|f| !copies.contains(f)) {
             let _ = std::fs::remove_file(f);
         }
         let mut all = vec![];
+        let mut loaded = vec![];
         for (u, copy) in urls.iter().zip(&copies) {
-            let text = match os::web::get(u) {
-                Ok(t) if t.contains("BEGIN:VCALENDAR") => {
+            let fresh = os::web::get(u).ok().filter(|s| ics::is_calendar(s));
+            // A saved copy keeps the appointments, but the refresh still failed.
+            loaded.push(fresh.is_some());
+            let text = match fresh {
+                Some(t) => {
                     let _ = smooth_core::store::write_atomic(copy, t.as_bytes());
                     t
                 }
@@ -353,11 +400,8 @@ pub fn calendars(link: &Link, urls: Vec<String>) {
             all.extend(ics::events(&text, today.add(-60), today.add(370), &to_local));
         }
         all.sort_by_key(|e| e.start);
-        link.send(Msg::Events(urls, all));
-    });
-}
-fn hash(s: &str) -> u64 {
-    s.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3))
+        link.send(Msg::Events(urls, all, loaded));
+    })
 }
 /// `screens`: the ones that need a blurred picture, as id, x, y, width, height.
 pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i32, i32)>) {

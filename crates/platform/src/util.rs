@@ -1,4 +1,5 @@
 //! Small helpers shared by the other modules.
+use std::os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle};
 use std::path::PathBuf;
 use std::time::{SystemTime, UNIX_EPOCH};
 use windows::core::*;
@@ -71,6 +72,19 @@ pub fn hijri(year: i32, month: u8, day: u8) -> Option<(i32, u8, u8)> {
     c.ChangeCalendarSystem(&CalendarIdentifiers::UmAlQura().ok()?).ok()?;
     Some((c.Year().ok()?, c.Month().ok()? as u8, c.Day().ok()? as u8))
 }
+
+/// The other way round. An hour that comes twice in autumn is the first one.
+pub fn to_utc(local: i64) -> i64 {
+    unsafe {
+        let t = ((local + EPOCH) * 10_000_000) as u64;
+        let ft = FILETIME { dwLowDateTime: t as u32, dwHighDateTime: (t >> 32) as u32 };
+        let (mut l, mut s, mut out) = (SYSTEMTIME::default(), SYSTEMTIME::default(), FILETIME::default());
+        if FileTimeToSystemTime(&ft, &mut l).is_err() || TzSpecificLocalTimeToSystemTime(None, &l, &mut s).is_err() || SystemTimeToFileTime(&s, &mut out).is_err() {
+            return local;
+        }
+        ((out.dwHighDateTime as u64) << 32 | out.dwLowDateTime as u64) as i64 / 10_000_000 - EPOCH
+    }
+}
 pub fn local_now() -> i64 {
     to_local(now())
 }
@@ -88,6 +102,17 @@ pub fn reg_bytes(root: HKEY, path: &str, name: &str) -> Option<Vec<u8>> {
         RegGetValueW(root, &path, &name, RRF_RT_ANY, None, Some(v.as_mut_ptr() as _), Some(&mut n)).ok().ok()?;
         v.truncate(n as usize);
         Some(v)
+    }
+}
+/// When a key was last changed, in seconds since 1970, UTC. `None` if there is no such key.
+pub fn reg_changed(root: HKEY, path: &str) -> Option<i64> {
+    unsafe {
+        let (mut k, mut at) = (HKEY::default(), FILETIME::default());
+        RegOpenKeyExW(root, &HSTRING::from(path), None, KEY_READ, &mut k).ok().ok()?;
+        let r = RegQueryInfoKeyW(k, None, None, None, None, None, None, None, None, None, None, Some(&mut at));
+        let _ = RegCloseKey(k);
+        r.ok().ok()?;
+        Some(((at.dwHighDateTime as u64) << 32 | at.dwLowDateTime as u64) as i64 / 10_000_000 - EPOCH)
     }
 }
 /// The names of the keys under a key.
@@ -256,6 +281,46 @@ pub fn run(target: &str, args: &str, admin: bool) -> bool {
         r.0 as isize > 32
     }
 }
+pub struct Elevated(OwnedHandle);
+impl Elevated {
+    /// A timeout leaves the process alone. It may be in the middle of installing a driver.
+    pub fn wait(&self, milliseconds: u32) -> Result<Option<u32>> {
+        let p = HANDLE(self.0.as_raw_handle());
+        unsafe {
+            match WaitForSingleObject(p, milliseconds) {
+                WAIT_TIMEOUT => Ok(None),
+                WAIT_OBJECT_0 => {
+                    let mut code = 0;
+                    GetExitCodeProcess(p, &mut code)?;
+                    Ok(Some(code))
+                }
+                _ => Err(Error::from_thread()),
+            }
+        }
+    }
+}
+/// Run a program as administrator, which Windows asks about first. `owner`: the window it was asked for in.
+/// An error says that it did not start; `ERROR_CANCELLED` that somebody said no.
+pub fn elevated(target: &str, args: &str, owner: isize) -> Result<Elevated> {
+    unsafe {
+        let (target, args) = (HSTRING::from(target), HSTRING::from(args));
+        let mut how = SHELLEXECUTEINFOW {
+            cbSize: size_of::<SHELLEXECUTEINFOW>() as u32,
+            fMask: SEE_MASK_NOCLOSEPROCESS | SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
+            hwnd: hwnd(owner),
+            lpVerb: w!("runas"),
+            lpFile: PCWSTR(target.as_ptr()),
+            lpParameters: PCWSTR(args.as_ptr()),
+            nShow: SW_HIDE.0,
+            ..Default::default()
+        };
+        ShellExecuteExW(&mut how)?;
+        if how.hProcess.is_invalid() {
+            return Err(ERROR_INVALID_HANDLE.into());
+        }
+        Ok(Elevated(OwnedHandle::from_raw_handle(how.hProcess.0)))
+    }
+}
 /// Open a file with the program that changes such files.
 pub fn edit(path: &str) -> bool {
     unsafe { ShellExecuteW(None, w!("edit"), &HSTRING::from(path), None, None, SW_SHOWNORMAL).0 as isize > 32 }
@@ -279,14 +344,15 @@ pub fn foreground(w: HWND) {
     }
 }
 
-pub fn thread(name: &str, f: impl FnOnce() + Send + 'static) {
+pub fn thread(name: &str, f: impl FnOnce() + Send + 'static) -> bool {
     let r = std::thread::Builder::new().name(name.into()).stack_size(512 * 1024).spawn(move || unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         f();
     });
-    if let Err(e) = r {
+    if let Err(e) = &r {
         eprintln!("cannot start a thread: {e}");
     }
+    r.is_ok()
 }
 
 pub fn process_path(pid: u32) -> Option<String> {
@@ -402,9 +468,25 @@ pub fn sha256(b: &[u8]) -> String {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn a_timeout_can_be_checked_again() {
+        use std::process::{Command, Stdio};
+        let mut child = Command::new("cmd").args(["/d", "/q"]).stdin(Stdio::piped()).stdout(Stdio::null()).spawn().unwrap();
+        let input = child.stdin.take().unwrap();
+        let p = super::Elevated(child.into());
+        assert_eq!(p.wait(0).unwrap(), None);
+        drop(input);
+        assert_eq!(p.wait(5000).unwrap(), Some(0));
+    }
+    #[test]
     fn knows_the_language_of_windows() {
         let name = super::ui_language();
         assert!(name.len() >= 2 && name.is_ascii(), "{name}");
+    }
+    #[test]
+    fn local_time_and_back() {
+        for t in [0, 1_798_400_000, 1_782_000_000] {
+            assert_eq!(super::to_utc(super::to_local(t)), t);
+        }
     }
     #[test]
     fn sums() {

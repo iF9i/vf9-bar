@@ -347,6 +347,7 @@ mod tests {
     fn understands() {
         let t = Date::new(2026, 12, 24); // Thursday
         let p = |s: &str| read(&some(), s, t, t).map(|e| (e.title, e.day, e.minutes));
+        assert_eq!(p("Call 00:00"), Some(("Call".into(), t, Some(0))));
         assert_eq!(p("Dentist 3pm"), Some(("Dentist".into(), t, Some(900))));
         assert_eq!(p("Dentist at 3 pm tomorrow"), Some(("Dentist".into(), t.add(1), Some(900))));
         assert_eq!(p("Dentist at 3 pm, room 5"), Some(("Dentist room 5".into(), t, Some(900))), "as with \"3pm,\"");
