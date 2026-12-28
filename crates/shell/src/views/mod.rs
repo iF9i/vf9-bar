@@ -14,6 +14,7 @@ pub mod update;
 pub mod welcome;
 pub mod widgets;
 
+use crate::ui::{g, Role};
 use smooth_core::i18n::tr;
 use crate::state::*;
 use crate::ui::{round, ty, Ctx, Ui};
@@ -190,32 +191,53 @@ pub fn key(st: &State, w: &What) -> Key {
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
     let (width, height) = plain_size(st, sh, ctx, w);
     match deck(st, w) {
-        true => (width, (height + STRIP).min(ctx.h - 24.0)),
+        true => (width.max(NOTCH_W), (height + STRIP).min(ctx.h - 24.0)),
         false => (width, height),
     }
 }
 
-/// The strip of the island's pages.
-const STRIP: f32 = 46.0;
+/// The strip of the island's pages, and the least width of one.
+const STRIP: f32 = 44.0;
+const NOTCH_W: f32 = 400.0;
 
 /// Whether this is one of the pages of the island.
 fn deck(st: &State, w: &What) -> bool {
-    st.cfg.bar.floats_home() && matches!(w, What::Home | What::Lists | What::Clips | What::Quick(Quick::Main | Quick::Wifi | Quick::Bluetooth | Quick::Sound | Quick::Power))
+    st.cfg.bar.floats_home() && matches!(w, What::Home | What::Lists | What::Quick(Quick::Main | Quick::Wifi | Quick::Bluetooth | Quick::Sound | Quick::Power))
+}
+
+/// The island itself and its pages are black, like the edge of a screen.
+fn notch(st: &State, w: &What) -> bool {
+    deck(st, w) || st.cfg.bar.floats_home() && matches!(w, What::Island(smooth_core::config::Island::Pill))
+}
+fn blacken(ui: &mut Ui) {
+    ui.c = smooth_core::color::Palette::new(true, ui.st.accent, 1.0);
 }
 
 fn strip(ui: &mut Ui, w: &What) {
     let st = ui.st;
     let h = &st.cfg.home;
+    let clips = matches!(w, What::Lists) && st.tab == Tab::Stash;
     let pages = [
-        (true, tr("Home"), matches!(w, What::Home), What::Home),
-        (true, tr("Control"), matches!(w, What::Quick(_)), What::Quick(Quick::Main)),
-        (h.stash, tr("Clipboard"), matches!(w, What::Clips), What::Clips),
-        (h.todo || h.notifications, tr("Notifications"), matches!(w, What::Lists), What::Lists),
+        (true, g::HOME, tr("Home"), matches!(w, What::Home), Act::Open(What::Home)),
+        (true, g::SPEED, tr("Control"), matches!(w, What::Quick(_)), Act::Open(What::Quick(Quick::Main))),
+        (h.stash, g::STASH, tr("Clipboard"), clips, Act::Page(Tab::Stash)),
+        (h.todo || h.notifications, g::BELL, tr("Notifications"), matches!(w, What::Lists) && !clips, Act::Page(Tab::Notes)),
+        (true, g::SETTINGS, tr("Settings"), false, Act::Open(What::Settings(Page::General))),
     ];
-    let items: Vec<_> = pages.into_iter().filter(|p| p.0).map(|(_, name, on, what)| (name.to_string(), on, Act::Open(what))).collect();
-    let mut a = ui.p.area().inset(16.0, 0.0);
-    a.cut_top(12.0);
-    ui.segments(a.cut_top(34.0), &items);
+    let shown: Vec<_> = pages.into_iter().filter(|p| p.0).collect();
+    let (cell, gap) = (40.0, 8.0);
+    let mut a = ui.p.area();
+    a.cut_top(8.0);
+    let mut row = a.cut_top(30.0).center(shown.len() as f32 * (cell + gap) - gap, 30.0);
+    for (_, glyph, name, on, act) in shown {
+        let r = row.cut_left(cell);
+        row.cut_left(gap);
+        if on {
+            ui.p.fill(r, 15.0, ui.c.raised);
+        }
+        ui.p.icon(glyph, r, 15.0, if on { ui.c.text } else { ui.c.dim });
+        ui.icon_spot(r, name, 15.0, act).role = Role::Radio(on);
+    }
 }
 
 fn plain_size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
@@ -274,6 +296,10 @@ fn directed(ui: &mut Ui, w: &What, view: impl FnOnce(&mut Ui)) {
 
 pub fn draw(ui: &mut Ui, w: &What) {
     directed(ui, w, |ui| {
+        if notch(ui.st, w) {
+            blacken(ui);
+            ui.p.fill(ui.p.area(), 0.0, smooth_core::color::rgb(0x000000));
+        }
         if deck(ui.st, w) {
             strip(ui, w);
             ui.p.top = STRIP;
@@ -310,7 +336,12 @@ fn view(ui: &mut Ui, w: &What) {
 
 /// The scrolled part, if `draw` declared one. The area is as wide as the window onto it.
 pub fn body(ui: &mut Ui, w: &What) {
-    directed(ui, w, |ui| list(ui, w));
+    directed(ui, w, |ui| {
+        if notch(ui.st, w) {
+            blacken(ui);
+        }
+        list(ui, w)
+    });
 }
 fn list(ui: &mut Ui, w: &What) {
     match w {
@@ -365,15 +396,16 @@ mod tests {
         let ctx = Ctx { apps: 0, monitor: 0, w: 1920.0, h: 1080.0 };
         let quick = Panel::new(What::Quick(Quick::Main), 0, Default::default());
         assert_eq!((grows_from(&st, &quick), st.home_for(Tab::Notes)), (Some(I::Status), What::Home));
-        let below = size(&st, &sh, ctx, &What::Clips);
         st.cfg.bar.island = true;
-        for w in [What::Home, What::Lists, What::Clips, What::Quick(Quick::Main)] {
+        for w in [What::Home, What::Lists, What::Quick(Quick::Main)] {
             assert!(deck(&st, &w), "{w:?}");
             assert_eq!(grows_from(&st, &Panel::new(w, 0, Default::default())), Some(I::Pill));
         }
-        assert_eq!(size(&st, &sh, ctx, &What::Clips).1, below.1 + STRIP);
+        for w in [What::Home, What::Lists, What::Quick(Quick::Main)] {
+            assert_eq!(size(&st, &sh, ctx, &w).0, NOTCH_W, "{w:?} is as wide as the others");
+        }
         assert_eq!(home::tab(&st, ctx), None, "the clipboard and the lists have pages of their own");
-        assert_eq!((st.home_for(Tab::Notes), st.home_for(Tab::Stash)), (What::Lists, What::Clips));
+        assert_eq!((st.home_for(Tab::Notes), st.home_for(Tab::Stash)), (What::Lists, What::Lists));
         assert!(!deck(&st, &What::Quick(Quick::Tray)), "hidden tray icons stay by the tray");
     }
 }

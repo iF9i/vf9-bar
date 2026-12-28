@@ -181,6 +181,14 @@ impl App {
                 self.dirty |= topic::TIMER;
             }
 
+            Act::Page(t) => {
+                self.set_field(None);
+                let w = self.st.page(t);
+                self.dirty |= topic::VIEW;
+                if !self.showing(&w) {
+                    self.open(w, Some(at.monitor), None);
+                }
+            }
             Act::Tab(t) => {
                 self.set_field(None);
                 self.st.tab = t;

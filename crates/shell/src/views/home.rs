@@ -10,8 +10,8 @@ use smooth_core::i18n::{capital, day_month, long_date, rough, span, tr, weekday,
 use smooth_core::{rect, Rect};
 
 const W: f32 = 456.0;
-/// From the island it opens sideways: the day on one side, what is kept on the other.
-const WIDE: f32 = 760.0;
+/// From the island Home is four squares.
+const TILE: f32 = 100.0;
 const PAD: f32 = 18.0;
 const LIST: f32 = 186.0;
 const TABS: f32 = 36.0 + GAP + LIST + GAP;
@@ -78,17 +78,96 @@ fn notification_height(st: &State, alerts: f32) -> f32 {
     }
 }
 
-/// Two columns need something for each, and the room.
-fn wide(st: &State, ctx: Ctx) -> bool {
-    st.cfg.bar.floats_home() && ctx.w >= WIDE + 16.0 && st.cfg.home.calendar && (st.cfg.home.timer || player_head(st).is_some()) && !playlists::open(st) && !whole_day(st)
+/// The month, the day's list and the playlists need the long form.
+fn tiles(st: &State) -> bool {
+    st.cfg.bar.floats_home() && !st.month && !playlists::open(st) && !whole_day(st)
+}
+
+/// What comes next today: an appointment, or else a prayer.
+fn next_up(st: &State) -> (String, String) {
+    let today = st.agenda(st.today());
+    if let Some((start, _, title, ..)) = today.into_iter().find(|e| e.0 >= st.now) {
+        return (st.clock(minutes(start)), title);
+    }
+    if let Some(p) = &st.praying {
+        let (i, left) = smooth_core::prayer::next(&p.times, p.tomorrow_fajr, minutes(st.now));
+        return (st.clock((minutes(st.now) + left).rem_euclid(1440)), prayer_name(i).to_string());
+    }
+    (String::new(), tr("Nothing planned").to_string())
+}
+
+fn squares(ui: &mut Ui) {
+    let (st, c) = (ui.st, ui.c);
+    let mut a = ui.p.area().inset(14.0, 0.0);
+    a.cut_top(8.0);
+    let top = a.cut_top(TILE).columns(2, 8.0);
+    a.cut_top(8.0);
+    let low = a.cut_top(TILE).columns(2, 8.0);
+    let [day, timer, music, next] = [top[0], top[1], low[0], low[1]];
+
+    ui.card(day);
+    let mut d = day.inset(12.0, 10.0);
+    ui.text(&capital(weekday(st.today().weekday())), d.cut_top(18.0), ty::SMALL, 600, c.accent);
+    ui.text(&st.clock(minutes(st.now)), d.cut_top(40.0), ty::HERO, 600, c.text);
+    ui.text(&day_month(st.today()), d.cut_top(18.0), ty::SMALL, 400, c.dim);
+    ui.spot(day, tr("Whole month"), round::CARD, Act::Month);
+
+    ui.card(timer);
+    let mut t = timer.inset(10.0, 10.0);
+    if let Some(x) = &st.timer {
+        let left = x.left().as_secs_f32();
+        ui.center(&countdown(left.ceil() as i64), t.cut_top(42.0), ty::HERO, 600, c.text);
+        t.cut_top(6.0);
+        let [p, s] = t.cut_top(32.0).center(76.0, 32.0).columns(2, 12.0)[..] else { return };
+        let (gl, l) = if x.paused.is_some() { (g::PLAY, tr("Resume")) } else { (g::PAUSE, tr("Pause")) };
+        ui.icon_button(p, gl, l, Act::TimerPause);
+        ui.icon_button(s, g::CLOSE, tr("End"), Act::TimerStop);
+    } else {
+        let focus = format!("{} {}", tr("Focus"), span(st.cfg.home.focus_minutes * 60));
+        ui.button(t.cut_top(36.0), Some(g::FOCUS), &focus, Kind::Primary, Act::Focus);
+        t.cut_top(8.0);
+        for (r, n) in t.cut_top(34.0).columns(2, 6.0).into_iter().zip([5, 15]) {
+            ui.button(r, None, &span(n * 60), Kind::Normal, Act::Timer(n * 60));
+        }
+    }
+
+    ui.card(music);
+    let mut m = music.inset(10.0, 9.0);
+    match st.track.as_ref().filter(|_| st.cfg.home.media) {
+        Some(x) => {
+            ui.out.player = Some(music);
+            let mut head = m.cut_top(40.0);
+            let cover = head.cut_left(40.0);
+            match &st.cover {
+                Some(k) => ui.p.image(&k.1, cover, round::CONTROL, 1.0),
+                None => ui.picture(&IconRef::App(x.app.clone()), cover.center(32.0, 32.0)),
+            }
+            head.cut_left(8.0);
+            ui.text(&x.title, head.cut_top(20.0), ty::SMALL, 600, c.text);
+            ui.text(&x.artist, head, ty::CAPTION, 400, c.dim);
+            m.cut_top(8.0);
+            use smooth_platform::media::Cmd;
+            ui.upright(m, |ui, m| transport_keys(ui, rect(m.x, m.y, m.w, 32.0), x.playing, x.can_prev.then_some(Cmd::Prev), Some(Cmd::Toggle), x.can_next.then_some(Cmd::Next)));
+        }
+        None => {
+            ui.center(tr("Nothing is playing"), m, ty::SMALL, 400, c.dim);
+        }
+    }
+
+    ui.card(next);
+    let (when, what) = next_up(st);
+    let mut n = next.inset(12.0, 10.0);
+    ui.p.icon(g::CALENDAR, rect(n.x, n.y, 18.0, 18.0), 14.0, c.dim);
+    n.cut_top(24.0);
+    ui.text(&when, n.cut_top(30.0), ty::TITLE, 600, c.text);
+    ui.text(&what, n.cut_top(20.0), ty::SMALL, 400, c.dim);
+    ui.spot(next, tr("Whole month"), round::CARD, Act::Month);
 }
 
 pub fn size(st: &State, sh: &Shared, ctx: Ctx) -> (f32, f32) {
     let agenda = if st.cfg.home.calendar { agenda_height(st) } else { 0.0 };
-    if wide(st, ctx) {
-        let left = player_head(st).map_or(0.0, |p| p + GAP) + if st.cfg.home.timer { 52.0 + GAP } else { 0.0 };
-        let day = 34.0 + 22.0 + weeks(st) as f32 * 40.0 + 8.0 + 8.0 + 40.0 + agenda;
-        return (WIDE, (PAD + 50.0 + 12.0 + left.max(day) + PAD).min(ctx.h - 24.0));
+    if tiles(st) {
+        return (400.0, (8.0 + 2.0 * TILE + 8.0 + 14.0).min(ctx.h - 24.0));
     }
     let extra = match tab(st, ctx) {
         Some(Tab::Notes) => TABS - LIST + notification_height(st, super::pc_alerts::height(st, sh, W - 2.0 * PAD)),
@@ -100,6 +179,9 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx) -> (f32, f32) {
 }
 
 pub fn draw(ui: &mut Ui) {
+    if tiles(ui.st) {
+        return squares(ui);
+    }
     let (st, c) = (ui.st, ui.c);
     let h = &st.cfg.home;
     let mut a = ui.p.area().inset(PAD, PAD);
@@ -122,12 +204,6 @@ pub fn draw(ui: &mut Ui) {
     ui.text(&capital(weekday(st.today().weekday())), rect(head.x, head.y + 2.0, head.w, 26.0), ty::TITLE, 600, c.text);
     ui.text(&day_month(st.today()), rect(head.x, head.y + 28.0, head.w, 18.0), ty::SMALL, 400, c.dim);
 
-    let mut side = None;
-    if wide(st, ui.ctx) {
-        if let [one, two] = a.columns(2, GAP)[..] {
-            (a, side) = (one, Some(two));
-        }
-    }
     if let Some(p) = player_height(st, ui.p.area().h) {
         player(ui, a.cut_top(p));
         a.cut_top(GAP);
@@ -163,7 +239,7 @@ pub fn draw(ui: &mut Ui) {
         list_area(ui, list, on, alerts);
     }
     if h.calendar {
-        calendar(ui, side.unwrap_or(a));
+        calendar(ui, a);
     }
 }
 
@@ -191,13 +267,19 @@ fn list_area(ui: &mut Ui, list: Rect, on: Tab, alerts: f32) {
 /// Which of the two lists the island's page shows.
 pub fn listed(st: &State) -> Tab {
     let t = all_tabs(st);
-    let want = if st.tab == Tab::Todo { Tab::Todo } else { Tab::Notes };
-    t.iter().copied().find(|x| *x == want).unwrap_or(Tab::Todo)
+    t.iter().copied().find(|x| *x == st.tab).or_else(|| t.iter().copied().find(|x| *x != Tab::Stash)).unwrap_or(Tab::Todo)
 }
 const PAGE_LIST: f32 = 320.0;
 pub fn lists_size(st: &State, sh: &Shared, ctx: Ctx) -> (f32, f32) {
-    let alerts = if listed(st) == Tab::Notes { super::pc_alerts::height(st, sh, W - 2.0 * PAD) } else { 0.0 };
-    (W, (PAD + 36.0 + GAP + PAGE_LIST.max(alerts) + PAD).min(ctx.h - 70.0))
+    let on = listed(st);
+    let alerts = if on == Tab::Notes { super::pc_alerts::height(st, sh, 400.0 - 2.0 * PAD) } else { 0.0 };
+    // What is kept has no heading of its own, and is only as tall as what is in it.
+    let list = if on == Tab::Stash {
+        (rows(st, on) as f32 * row_height(on) + 36.0).clamp(150.0, PAGE_LIST)
+    } else {
+        36.0 + GAP + PAGE_LIST.max(alerts)
+    };
+    (400.0, (PAD + list + PAD).min(ctx.h - 70.0))
 }
 pub fn lists_draw(ui: &mut Ui) {
     let st = ui.st;
@@ -214,8 +296,10 @@ pub fn lists_draw(ui: &mut Ui) {
             (if n > 0 { format!("{name}  {n}") } else { name.to_string() }, t == on, Act::Tab(t))
         })
         .collect();
-    ui.segments(a.cut_top(36.0), &items);
-    a.cut_top(GAP);
+    if on != Tab::Stash {
+        ui.segments(a.cut_top(36.0), &items);
+        a.cut_top(GAP);
+    }
     let alerts = if on == Tab::Notes { super::pc_alerts::height(st, ui.p.shared(), a.w) } else { 0.0 };
     list_area(ui, a, on, alerts);
 }
@@ -700,16 +784,15 @@ mod tests {
     }
 
     #[test]
-    fn from_the_island_home_is_wide_and_short() {
+    fn from_the_island_home_is_small_until_the_month_is_asked_for() {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
         let mut st = State::new(Default::default(), look);
         let sh = smooth_compose::Gfx::fonts().unwrap();
         let ctx = Ctx { apps: 0, monitor: 0, w: 1920.0, h: 1080.0 };
-        let tall = size(&st, &sh, ctx);
+        let long = size(&st, &sh, ctx);
         st.cfg.bar.island = true;
-        let wide = size(&st, &sh, ctx);
-        assert!(wide.0 > tall.0 && wide.1 < tall.1, "{wide:?} {tall:?}");
-        let narrow = size(&st, &sh, Ctx { w: 700.0, ..ctx });
-        assert!(narrow.0 == tall.0 && narrow.1 > wide.1, "one column when there is no room to be wide: {narrow:?}");
+        assert_eq!(size(&st, &sh, ctx), (400.0, 230.0));
+        st.month = true;
+        assert_eq!(size(&st, &sh, ctx).0, long.0);
     }
 }

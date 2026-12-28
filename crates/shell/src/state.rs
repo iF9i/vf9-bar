@@ -225,6 +225,8 @@ pub enum Act {
     TimerPause,
     TimerStop,
     Tab(Tab),
+    /// The island's page for a list.
+    Page(Tab),
     /// Copy it and put it where the user was writing.
     Paste(u64),
     StashCopy(u64),
@@ -705,9 +707,13 @@ impl State {
         self.show_tab(tab);
         match tab {
             _ if !self.cfg.bar.floats_home() => What::Home,
-            Tab::Stash => What::Clips,
             _ => What::Lists,
         }
+    }
+    /// A tap on the island's strip. The panel may already be the one for the lists.
+    pub fn page(&mut self, tab: Tab) -> What {
+        self.show_tab(tab);
+        What::Lists
     }
     pub fn today(&self) -> Date {
         Date::of(self.now)

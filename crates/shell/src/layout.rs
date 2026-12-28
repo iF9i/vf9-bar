@@ -101,7 +101,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
             Some((Island::Pill, s)) => s,
             _ => (bar::size(st, sh, *ctx, Island::Pill).0, bar::pill_height(st)),
         };
-        out.push((Island::Pill, rect(((ctx.w - w) / 2.0).round(), MARGIN, w, h)));
+        out.push((Island::Pill, rect(((ctx.w - w) / 2.0).round(), 0.0, w, h)));
     }
     out
 }
@@ -262,14 +262,14 @@ mod tests {
         st.cfg.bar.island = true;
         let row = islands(&st, &sh, &mut ctx, None);
         let pill = row.iter().find(|p| p.0 == Island::Pill).unwrap().1;
-        assert!(pill.y == MARGIN && (pill.cx() - 960.0).abs() <= 1.0, "{pill:?}");
+        assert!(pill.y == 0.0 && (pill.cx() - 960.0).abs() <= 1.0, "{pill:?}");
         assert!(row.iter().filter(|p| p.0 != Island::Pill).all(|p| p.1.cy() > ctx.h / 2.0));
         assert!(popover(&st, ctx, pill, (456.0, 700.0)).y >= pill.bottom() + 10.0, "what opens from the island goes down");
         let apps = row.iter().find(|p| p.0 == Island::Apps).unwrap().1;
         assert!(popover(&st, ctx, apps, (640.0, 600.0)).bottom() <= apps.y, "what opens from the bar goes up");
         let open = islands(&st, &sh, &mut ctx, Some((Island::Pill, (456.0, 700.0))));
         let home = open.iter().find(|p| p.0 == Island::Pill).unwrap().1;
-        assert_eq!((home.y, home.w, home.h), (MARGIN, 456.0, 700.0));
+        assert_eq!((home.y, home.w, home.h), (0.0, 456.0, 700.0));
         let below = |v: &[(Island, Rect)]| v.iter().filter(|p| p.0 != Island::Pill).copied().collect::<Vec<_>>();
         assert_eq!(below(&open), below(&row), "the bar does not move when the island opens");
     }

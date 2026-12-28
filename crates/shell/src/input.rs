@@ -344,6 +344,10 @@ impl App {
             }
             return;
         }
+        // The island opens by pointing at it.
+        if self.st.cfg.bar.floats_home() && self.shown.panel.is_none() && matches!(hit, Some((_, Slot::Bar(Island::Pill), _))) && spot.is_some() {
+            return self.after(Tick::Tip, 180);
+        }
         if self.soft {
             let over_it = hit.is_some_and(|(_, slot, _)| self.over_preview(slot));
             match (&windows, self.panel()) {
@@ -381,6 +385,11 @@ impl App {
         }
         let Some((s, r)) = self.screens[n].spot(slot, place).map(|(s, r)| (s.clone(), r)) else { return };
         let mon = self.screens[n].m.id;
+        if self.st.cfg.bar.floats_home() && self.shown.panel.is_none() && slot == Slot::Bar(Island::Pill) {
+            let from = self.screens[n].island(Island::Pill).unwrap_or(r);
+            self.open_soft(What::Home, mon, from);
+            return self.prepare(&What::Home);
+        }
         if let (Act::App(id), Slot::Bar(_)) = (&s.act, slot) {
             if self.st.tasks.iter().any(|t| t.id == *id && !t.windows.is_empty()) {
                 if self.soft || self.shown.panel.is_none() {

@@ -2052,6 +2052,7 @@ impl App {
             self.st.drafts.remove(&Field::Settings);
         }
         let was = std::mem::take(&mut self.soft);
+        let passing = was && self.st.cfg.bar.floats_home() && matches!(what, What::Home | What::Lists | What::Quick(_));
         self.park(&what);
         self.shown.panel = Some(Panel::new(what.clone(), monitor, from.unwrap_or_default()));
         self.on_pin = None;
@@ -2068,6 +2069,10 @@ impl App {
             self.prepare(&what);
         }
         self.dirty |= topic::VIEW;
+        if passing {
+            self.soft = true;
+            return;
+        }
         // A game can keep recentering the pointer until it loses foreground focus.
         let switcher = what == What::Switcher;
         if !self.run.hands_off && (!switcher || self.game || wins::fullscreen(wins::foreground()).is_some() || win::cursor_confined()) {
@@ -2130,7 +2135,7 @@ impl App {
         }
     }
     /// Have ready what a panel is going to show.
-    fn prepare(&mut self, w: &What) {
+    pub fn prepare(&mut self, w: &What) {
         match w {
             What::Start => {
                 self.st.drafts.insert(Field::Search, TextBox::default());
