@@ -95,6 +95,8 @@ pub struct Glass {
     tint: SpriteVisual,
     shadow: SpriteVisual,
     rim: ShapeVisual,
+    /// The notch's flares, in the colour of the glass.
+    ears: Vec<CompositionSpriteShape>,
     /// Clipped to the shape; its origin is the overlay's origin.
     pub content: ContainerVisual,
     /// Not clipped; its origin is the overlay's origin too.
@@ -166,9 +168,10 @@ impl Glass {
         kids.InsertAtTop(&body)?;
         kids.InsertAtTop(&rim)?;
         kids.InsertAtTop(&above)?;
-        // Where black glass meets the top of the screen it flares out into it, like a notch: a little square on each side
+        // Where glass meets the top of the screen it flares out into it, like a notch: a little square on each side
         // with a quarter circle bitten out. Drawn a hundred wide and scaled to half the corner.
         const EAR: &str = "(g.r * 0.5)";
+        let mut ears = vec![];
         for right in [false, true] {
             let ear = c.CreateShapeVisual()?;
             ear.SetSize(Vector2 { X: 100.0, Y: 100.0 })?;
@@ -177,8 +180,8 @@ impl Glass {
             ring.SetRadius(Vector2 { X: 130.0, Y: 130.0 })?;
             let shape = c.CreateSpriteShapeWithGeometry(&ring)?;
             shape.SetStrokeThickness(60.0)?;
-            shape.SetStrokeBrush(&c.CreateColorBrushWithColor(windows::UI::Color { A: 255, R: 0, G: 0, B: 0 })?)?;
             ear.Shapes()?.Append(&shape)?;
+            ears.push(shape);
             let side = if right { "g.w - 0.5".to_string() } else { format!("0.5 - {EAR}") };
             ear.StartAnimation(h!("Offset"), &expr(&HSTRING::from(format!("Vector3(g.px - g.w * g.ax + {side}, 0, 0)")))?)?;
             ear.StartAnimation(h!("Scale"), &expr(&HSTRING::from(format!("Vector3({EAR} / 100, {EAR} / 100, 1)")))?)?;
@@ -194,6 +197,7 @@ impl Glass {
             tint,
             shadow,
             rim,
+            ears,
             content,
             above,
             anchor: Cell::new((0.0, 0.0)),
@@ -268,6 +272,10 @@ impl Glass {
         tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.tint.0))?)?;
         tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.tint.1))?)?;
         self.tint.SetBrush(&tint)?;
+        // Too small for the blur behind the glass to be missed: its tint alone.
+        for ear in &self.ears {
+            ear.SetStrokeBrush(&c.CreateColorBrushWithColor(ui_color(p.tint.0))?)?;
+        }
 
         let rim = c.CreateLinearGradientBrush()?;
         rim.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;

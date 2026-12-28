@@ -205,14 +205,6 @@ fn deck(st: &State, w: &What) -> bool {
     st.cfg.bar.floats_home() && matches!(w, What::Home | What::Lists | What::Quick(Quick::Main | Quick::Wifi | Quick::Bluetooth | Quick::Sound | Quick::Power))
 }
 
-/// The island itself and its pages are black, like the edge of a screen.
-fn notch(st: &State, w: &What) -> bool {
-    deck(st, w) || st.cfg.bar.floats_home() && matches!(w, What::Island(smooth_core::config::Island::Pill))
-}
-fn blacken(ui: &mut Ui) {
-    ui.c = smooth_core::color::Palette::new(true, ui.st.accent, 1.0);
-}
-
 fn strip(ui: &mut Ui, w: &What) {
     let st = ui.st;
     let h = &st.cfg.home;
@@ -305,10 +297,6 @@ fn directed(ui: &mut Ui, w: &What, view: impl FnOnce(&mut Ui)) {
 
 pub fn draw(ui: &mut Ui, w: &What) {
     directed(ui, w, |ui| {
-        if notch(ui.st, w) {
-            blacken(ui);
-            ui.p.fill(ui.p.area(), 0.0, smooth_core::color::rgb(0x000000));
-        }
         if deck(ui.st, w) {
             strip(ui, w);
             ui.p.top = STRIP;
@@ -346,9 +334,6 @@ fn view(ui: &mut Ui, w: &What) {
 /// The scrolled part, if `draw` declared one. The area is as wide as the window onto it.
 pub fn body(ui: &mut Ui, w: &What) {
     directed(ui, w, |ui| {
-        if notch(ui.st, w) {
-            blacken(ui);
-        }
         list(ui, w)
     });
 }
