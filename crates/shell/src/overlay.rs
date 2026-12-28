@@ -64,11 +64,14 @@ pub struct Cargo {
 /// Which island a panel grows out of, if it does. While a pinned one has the place of an island, the others float beside it.
 pub fn grows_from(st: &State, p: &Panel) -> Option<Island> {
     let taken = || st.pinned.iter().any(|o| o.monitor == p.monitor && matches!(o.hold, Hold::Island(_)));
-    // Start stays with its button, at the bottom.
-    if st.cfg.bar.floating_panels || taken() || st.cfg.bar.floats_home() && p.what == What::Start {
+    let owner = panel_owner(&p.what);
+    let island = st.cfg.bar.floats_home();
+    // Floating panels keep the icons still. The island has none, and Start stays with its button.
+    let floats = st.cfg.bar.floating_panels && !(island && owner == Some(Island::Pill)) || island && p.what == What::Start;
+    if floats || taken() {
         None
     } else {
-        panel_owner(&p.what)
+        owner
     }
 }
 

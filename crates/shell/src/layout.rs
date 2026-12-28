@@ -283,6 +283,9 @@ mod tests {
         st.cfg.bar.island = true;
         assert_eq!((grows_from(&st, &start), button_of(&st, &What::Start)), (None, Island::Apps));
         assert_eq!(grows_from(&st, &home), Some(Island::Pill));
+        st.cfg.bar.floating_panels = true;
+        assert_eq!(grows_from(&st, &home), Some(Island::Pill), "the island has no icons to keep still, so it opens up itself");
+        st.cfg.bar.floating_panels = false;
         st.cfg.bar.edge = Edge::Top;
         assert_eq!(grows_from(&st, &start), Some(Island::Pill), "with the whole bar on top nothing changes");
     }
