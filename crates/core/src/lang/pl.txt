@@ -744,3 +744,5 @@ Kept encrypted. Switching it off deletes what is not pinned = Zapisane w postaci
 Look for a new one = Sprawdź teraz
 Free software under the GPL 3.0 licence. An independent project, not connected with Microsoft. = Wolne oprogramowanie na licencji GPL 3.0. Niezależny projekt, niezwiązany z firmą Microsoft.
 As in Windows = Jak w Windows
+Pause and go quiet at prayer time = Pauza i cisza w porze modlitwy
+Pauses what plays and holds the bar's notifications for 20 minutes = Wstrzymuje odtwarzanie i powiadomienia na pasku na 20 minut

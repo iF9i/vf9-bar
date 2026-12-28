@@ -750,3 +750,5 @@ Kept encrypted. Switching it off deletes what is not pinned = تُحفظ مشف�
 Look for a new one = تحقّق من التحديثات
 Free software under the GPL 3.0 licence. An independent project, not connected with Microsoft. = برنامج حر برخصة GPL 3.0. مشروع مستقل لا علاقة له بشركة Microsoft.
 As in Windows = كما في Windows
+Pause and go quiet at prayer time = أوقف المقطع واسكت وقت الصلاة
+Pauses what plays and holds the bar's notifications for 20 minutes = يوقف ما يشتغل ويمسك تنبيهات الشريط 20 دقيقة، ثم يرجّعها

@@ -192,6 +192,8 @@ pub struct App {
     timers: Vec<(Tick, Instant)>,
     /// The minute a prayer was last called, so it is called once.
     prayed: i64,
+    /// Until when the bar is quiet for prayer, and whether it paused something then.
+    hush: Option<(i64, bool)>,
     pub back_to_welcome: bool,
     pub unsaved: Unsaved,
     lister: wins::Lister,
@@ -347,6 +349,7 @@ impl App {
             dirty: topic::ALL,
             timers: vec![],
             prayed: 0,
+            hush: None,
             back_to_welcome: false,
             unsaved: Unsaved::default(),
             lister: wins::Lister::default(),
@@ -2310,7 +2313,7 @@ impl App {
         self.dirty |= topic::NOTES;
     }
     pub fn quiet(&self) -> bool {
-        self.st.cfg.alerts.do_not_disturb || self.st.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_none())
+        self.st.cfg.alerts.do_not_disturb || self.hush.is_some() || self.st.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_none())
     }
     /// Let the pill say something.
     pub fn toast(&mut self, n: notify::Note) {
@@ -2645,6 +2648,7 @@ impl App {
         let offset = (self.st.now - util::now() + 30).div_euclid(60);
         self.st.praying = Praying::of(&self.st.cfg, self.st.now, offset);
         self.dirty |= topic::CLOCK;
+        self.end_hush();
         let minute = self.st.now.div_euclid(60);
         if self.prayed == minute {
             return;
@@ -2663,6 +2667,28 @@ impl App {
         };
         let body = format!("{} {}", prayer_name(i), self.st.clock(p.times[i]));
         self.say(title, &body);
+        if self.st.cfg.prayer.hush && matches!(due, Due::Now(_)) {
+            let paused = self.play_or_pause(true);
+            self.hush = Some((self.st.now + smooth_core::prayer::HUSH, paused));
+        }
+    }
+
+    fn end_hush(&mut self) {
+        let Some((until, paused)) = self.hush else { return };
+        let Some(resume) = smooth_core::prayer::hush_over(until, self.st.now) else { return };
+        self.hush = None;
+        if paused && resume {
+            self.play_or_pause(false);
+        }
+    }
+
+    /// Pause what plays, or play what is paused. Whether there was anything to do.
+    fn play_or_pause(&mut self, pause: bool) -> bool {
+        let Some(t) = self.st.track.as_mut().filter(|t| t.playing == pause) else { return false };
+        (t.position, t.at, t.playing) = (t.now(), Instant::now(), !pause);
+        self.dirty |= topic::MEDIA;
+        let _ = self.to.media.send(media::Cmd::Toggle);
+        true
     }
 
     fn timer_done(&mut self) {

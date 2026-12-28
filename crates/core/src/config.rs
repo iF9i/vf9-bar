@@ -199,12 +199,14 @@ pub struct Prayer {
     /// Also ten minutes before.
     pub remind: bool,
     pub sound: bool,
+    /// At the call: pause what plays and keep the bar quiet for a while.
+    pub hush: bool,
     /// Minutes added to each of the five prayers.
     pub adjust: [i64; 5],
 }
 impl Default for Prayer {
     fn default() -> Self {
-        Self { on: false, remind: false, sound: true, adjust: [0; 5] }
+        Self { on: false, remind: false, sound: true, hush: false, adjust: [0; 5] }
     }
 }
 

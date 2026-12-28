@@ -648,6 +648,7 @@ fn rows(l: &mut List, p: Page) {
                 }
                 l.toggle(tr("Remind me ten minutes before"), "", cfg.prayer.remind, |c| c.prayer.remind ^= true);
                 l.toggle(tr("Play a short sound"), "", cfg.prayer.sound, |c| c.prayer.sound ^= true);
+                l.toggle(tr("Pause and go quiet at prayer time"), tr("Pauses what plays and holds the bar's notifications for 20 minutes"), cfg.prayer.hush, |c| c.prayer.hush ^= true);
                 l.note(tr("Adjust the minutes to match the call to prayer you hear."));
                 for (i, by) in cfg.prayer.adjust.into_iter().enumerate() {
                     let time = l.ui.st.praying.as_ref().map_or(String::new(), |p| l.ui.st.clock(p.times[i]));

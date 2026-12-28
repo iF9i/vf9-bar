@@ -43,6 +43,14 @@ pub fn next(today: &Times, tomorrow_fajr: i64, now: i64) -> (usize, i64) {
     today.iter().position(|t| *t >= now).map_or((0, tomorrow_fajr + 1440 - now), |i| (i, today[i] - now))
 }
 
+/// How long the bar stays quiet from the call to prayer, in seconds.
+pub const HUSH: i64 = 20 * 60;
+
+/// `None` while the quiet lasts. Then whether to play again what was paused: not after the PC slept through the end.
+pub fn hush_over(until: i64, now: i64) -> Option<bool> {
+    (now >= until).then_some(now < until + 5 * 60)
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Due {
     Now(usize),
@@ -57,6 +65,12 @@ pub fn due(today: &Times, now: i64, remind: bool) -> Option<Due> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_quiet_ends_and_only_a_recent_one_plays_again() {
+        assert_eq!(super::hush_over(1000, 999), None);
+        assert_eq!(super::hush_over(1000, 1000), Some(true));
+        assert_eq!(super::hush_over(1000, 1000 + 3600), Some(false));
+    }
     use super::*;
     fn close(got: Option<Times>, want: [(i64, i64); 5]) {
         let got = got.unwrap();
