@@ -53,15 +53,6 @@ fn tray(st: &State) -> Vec<usize> {
     st.tray.iter().enumerate().filter(|(_, i)| i.available()).map(|(i, _)| i).collect()
 }
 
-/// The icons Quick settings lists. With an island the bar below already has them.
-fn listed_tray(st: &State) -> Vec<usize> {
-    if st.cfg.bar.floats_home() {
-        vec![]
-    } else {
-        tray(st)
-    }
-}
-
 fn tray_label(st: &State, i: usize) -> String {
     let tip = &st.tray[i].tip;
     if tip.is_empty() {
@@ -101,7 +92,7 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
     let h = match q {
         Quick::Main => {
             let sliders = 1.0 + brightness(st, ctx).is_some() as u8 as f32;
-            PAD * 2.0 + 2.0 * 62.0 + 8.0 + 12.0 + sliders * 48.0 + 152.0 + tray_height(listed_tray(st).len()) + 36.0
+            PAD * 2.0 + 2.0 * 62.0 + 8.0 + 12.0 + sliders * 48.0 + 152.0 + tray_height(tray(st).len()) + 36.0
         }
         Quick::Wifi => (page + wifi_height(st)).min(440.0),
         Quick::Bluetooth => (page + bluetooth_height(st)).min(440.0),
@@ -296,7 +287,7 @@ fn main(ui: &mut Ui, mut a: Rect) {
     toggle.role = Role::Toggle(st.mixer);
 
     let mut foot = a.cut_bottom(36.0);
-    let icons = listed_tray(st);
+    let icons = tray(st);
     let height = tray_height(icons.len());
     // There is one scroller. When space runs out, the tray follows the mixer in it.
     let fits = a.h >= 152.0 + height;
