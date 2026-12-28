@@ -457,12 +457,30 @@ fn rows(l: &mut List, p: Page) {
             }
             l.toggle(tr("Dim over windows"), tr("See-through over your window. Clicks pass, a double click brings it back"), cfg.bar.dim, |c| c.bar.dim ^= true);
             l.toggle(tr("Floating panels"), tr("Open panels without moving the icons on the bar"), cfg.bar.floating_panels, |c| c.bar.floating_panels ^= true);
-            l.section(tr("Groups"));
+            l.section(tr("Modes"));
+            l.note(tr("A mode opens its programs in one click. Open them, then press its button."));
+            let ready = [Mode::Work, Mode::Games, Mode::Study].map(|m| (tr(m.name()), Act::SaveMode(m)));
+            l.buttons(tr("Keep what is open now as"), "", ready);
             for (n, g) in cfg.groups.list.iter().enumerate() {
                 let apps = g.apps.iter().map(|a| st.app_name(a)).collect::<Vec<_>>().join(", ");
                 l.button(&g.name, &apps, tr("Remove"), Act::Set(Change::new(move |c| {
                     if n < c.groups.list.len() {
                         c.groups.list.remove(n);
+                    }
+                })));
+                l.switch(tr("Quiet in this mode"), tr("Holds the bar's notifications"), g.quiet, Act::Set(Change::new(move |c| {
+                    if let Some(g) = c.groups.list.get_mut(n) {
+                        g.quiet ^= true;
+                    }
+                })));
+                let has = !g.wallpaper.is_empty();
+                let label = if has { tr("Leave it as it is") } else { tr("Use the current one") };
+                l.button(tr("Wallpaper of this mode"), "", label, Act::Set(Change::new(move |c| {
+                    if let Some(g) = c.groups.list.get_mut(n) {
+                        g.wallpaper = match smooth_platform::wallpaper::current(0, 0) {
+                            smooth_platform::wallpaper::Picture::File(f) if !has => f,
+                            _ => String::new(),
+                        };
                     }
                 })));
             }

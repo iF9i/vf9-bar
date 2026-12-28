@@ -187,6 +187,8 @@ pub enum Act {
     Windows(String),
     Launch(String),
     OpenGroup(usize),
+    /// Keep what is open now as one of the ready modes.
+    SaveMode(Mode),
     Admin(String),
     NewWindow(String),
     Pin(String),
@@ -444,6 +446,25 @@ pub struct Shot {
     pub away: bool,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    Work,
+    Games,
+    Study,
+}
+impl Mode {
+    pub fn name(self) -> &'static str {
+        match self {
+            Mode::Work => "Work",
+            Mode::Games => "Games",
+            Mode::Study => "Study",
+        }
+    }
+}
+
+/// Minutes before a prayer from which the pill counts down to it.
+pub const PRAYER_RING: i64 = 30;
+
 /// What the pill is showing while closed; the first that applies.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Pill {
@@ -454,6 +475,8 @@ pub enum Pill {
     Media,
     /// When it starts, and its title.
     Next(i64, String),
+    /// Which prayer, and in how many minutes.
+    Prayer(usize, i64),
     Idle,
 }
 
@@ -826,6 +849,11 @@ impl State {
         }
         (close, end)
     }
+    fn coming_prayer(&self, within: i64) -> Option<(usize, i64)> {
+        let p = self.praying.as_ref()?;
+        let next = smooth_core::prayer::next(&p.times, p.tomorrow_fajr, smooth_core::date::minutes(self.now));
+        (next.1 <= within).then_some(next)
+    }
     pub fn pill(&self) -> Pill {
         let now = Instant::now();
         let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now);
@@ -839,8 +867,13 @@ impl State {
             Pill::Toast
         } else if self.timer.is_some() {
             Pill::Timer
+        } else if let Some((i, min)) = self.coming_prayer(10) {
+            // Close to the call it goes above the music.
+            Pill::Prayer(i, min)
         } else if self.track.as_ref().is_some_and(|t| t.playing) {
             Pill::Media
+        } else if let Some((i, min)) = self.coming_prayer(PRAYER_RING) {
+            Pill::Prayer(i, min)
         } else if let Some((start, title)) = self.next_event() {
             Pill::Next(start, title.into())
         } else if self.track.is_some() {
@@ -1007,6 +1040,18 @@ mod tests {
             assert_eq!((v.len(), v[0].0, v[0].1), (1, day.at(0), day.add(1).at(0)));
         }
         assert!(st.agenda(d.add(2)).is_empty());
+    }
+    #[test]
+    fn the_pill_counts_down_to_a_near_prayer() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        let d = Date::new(2026, 12, 24);
+        st.praying = Some(Praying { times: [300, 720, 900, 1080, 1170], tomorrow_fajr: 300, hijri: None });
+        st.now = d.at(11 * 60 + 29);
+        assert_eq!(st.pill(), Pill::Idle);
+        st.now = d.at(11 * 60 + 30);
+        assert_eq!(st.pill(), Pill::Prayer(1, 30));
+        st.now = d.at(12 * 60);
+        assert_eq!(st.pill(), Pill::Prayer(1, 0));
     }
     #[test]
     fn the_pill_shows_events_of_your_own() {

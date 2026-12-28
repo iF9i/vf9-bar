@@ -746,3 +746,14 @@ Free software under the GPL 3.0 licence. An independent project, not connected w
 As in Windows = Jak w Windows
 Pause and go quiet at prayer time = Pauza i cisza w porze modlitwy
 Pauses what plays and holds the bar's notifications for 20 minutes = Wstrzymuje odtwarzanie i powiadomienia na pasku na 20 minut
+Modes = Tryby
+A mode opens its programs in one click. Open them, then press its button. = Tryb otwiera swoje programy jednym kliknięciem. Otwórz je, potem naciśnij jego przycisk.
+Keep what is open now as = Zapisz otwarte jako
+Work = Praca
+Games = Gry
+Study = Nauka
+Quiet in this mode = Cisza w tym trybie
+Holds the bar's notifications = Wstrzymuje powiadomienia na pasku
+Wallpaper of this mode = Tapeta tego trybu
+Leave it as it is = Bez zmian
+Use the current one = Użyj obecnej

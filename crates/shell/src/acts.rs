@@ -72,6 +72,7 @@ impl App {
             Act::Windows(id) => self.open(What::Windows(id), Some(at.monitor), Some(at.from)),
             Act::Launch(id) => self.launch(id, false),
             Act::OpenGroup(n) => self.open_group(n),
+            Act::SaveMode(m) => self.save_group(tr(m.name()).into(), m != Mode::Work),
             Act::Admin(id) => self.launch(id, true),
             Act::NewWindow(id) => self.launch(id, false),
             Act::Pin(id) => {
@@ -545,6 +546,15 @@ impl App {
         let open: Vec<String> = self.st.tasks.iter().filter(|t| !t.windows.is_empty()).map(|t| t.id.clone()).collect();
         let missing = g.missing(&open);
         self.close(false);
+        if g.quiet || self.st.cfg.groups.quieted {
+            self.set(|c| (c.alerts.do_not_disturb, c.groups.quieted) = (g.quiet, g.quiet));
+        }
+        if !g.wallpaper.is_empty() {
+            let path = g.wallpaper.clone();
+            util::thread("set wallpaper", move || {
+                wallpaper::set(&path);
+            });
+        }
         if missing.is_empty() {
             // Back to front, so the first of the group ends up on top.
             for id in g.apps.iter().rev() {
@@ -565,17 +575,22 @@ impl App {
         });
     }
     /// Keep what is open now as a group, under this name.
-    fn save_group(&mut self, name: String) {
+    fn save_group(&mut self, name: String, quiet: bool) {
         let apps: Vec<String> = self.st.tasks.iter().filter(|t| !t.windows.is_empty()).map(|t| t.id.clone()).collect();
         if apps.is_empty() {
             return self.say(tr("Open the programs first"), "");
         }
-        if self.st.cfg.groups.list.len() >= Group::MOST {
+        let had = self.st.cfg.groups.list.iter().any(|g| g.name == name);
+        if !had && self.st.cfg.groups.list.len() >= Group::MOST {
             return self.say(tr("Six groups at most. Remove one first."), "");
         }
         let name = if name.is_empty() { tr("Group {}").replace("{}", &(self.st.cfg.groups.list.len() + 1).to_string()) } else { name };
         self.set(|c| {
-            c.groups.list.push(Group { name, apps });
+            // Saved again under its name, it takes the new programs and keeps the rest.
+            match c.groups.list.iter_mut().find(|g| g.name == name) {
+                Some(g) => g.apps = apps,
+                None => c.groups.list.push(Group { name, apps, quiet, ..Default::default() }),
+            }
             if !c.bar.order.contains(&Island::Groups) {
                 let at = c.bar.order.iter().position(|i| *i == Island::Apps).map_or(c.bar.order.len(), |i| i + 1);
                 c.bar.order.insert(at, Island::Groups);
@@ -701,7 +716,7 @@ impl App {
             Field::Group => {
                 clear(self);
                 self.set_field(None);
-                self.save_group(text);
+                self.save_group(text, false);
             }
             Field::Accent => {
                 let hex = if text.starts_with('#') { text.to_string() } else { format!("#{text}") };

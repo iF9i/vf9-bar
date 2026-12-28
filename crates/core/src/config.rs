@@ -176,6 +176,10 @@ pub struct Config {
 pub struct Group {
     pub name: String,
     pub apps: Vec<String>,
+    /// Opening it holds the bar's notifications.
+    pub quiet: bool,
+    /// The wallpaper it brings; empty leaves the one there is.
+    pub wallpaper: String,
 }
 
 impl Group {
@@ -190,6 +194,8 @@ impl Group {
 #[serde(default)]
 pub struct Groups {
     pub list: Vec<Group>,
+    /// "Do not disturb" is on because a mode switched it on, so the next mode may switch it off.
+    pub quieted: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -914,7 +920,7 @@ mod groups {
     use super::*;
     #[test]
     fn a_group_opens_only_what_is_not_open() {
-        let g = Group { name: "Work".into(), apps: vec!["a".into(), "b".into()] };
+        let g = Group { name: "Work".into(), apps: vec!["a".into(), "b".into()], ..Default::default() };
         assert_eq!(g.missing(&["b".into()]), ["a".to_string()]);
     }
     #[test]
@@ -922,7 +928,7 @@ mod groups {
         let mut c = Config::default();
         c.groups.list.push(Group::default());
         for _ in 0..9 {
-            c.groups.list.push(Group { name: " x ".repeat(20), apps: vec!["a".into()] });
+            c.groups.list.push(Group { name: " x ".repeat(20), apps: vec!["a".into()], ..Default::default() });
         }
         c.repair();
         assert_eq!(c.groups.list.len(), Group::MOST);

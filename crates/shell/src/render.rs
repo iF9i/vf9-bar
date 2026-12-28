@@ -731,8 +731,8 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let mut cfg = Config::default();
     cfg.general.name = "Ada".into();
     cfg.groups.list = vec![
-        smooth_core::config::Group { name: "Work".into(), apps: vec!["Notes".into(), "Terminal".into()] },
-        smooth_core::config::Group { name: "Play".into(), apps: vec!["Edge".into()] },
+        smooth_core::config::Group { name: "Work".into(), apps: vec!["Notes".into(), "Terminal".into()], ..Default::default() },
+        smooth_core::config::Group { name: "Play".into(), apps: vec!["Edge".into()], ..Default::default() },
     ];
     cfg.prayer.on = true;
     cfg.bar.order = vec![Island::Cpu, Island::Gpu, Island::Memory, Island::Status, Island::Pill, Island::Apps, Island::Groups, Island::Disk, Island::ShowDesktop];
