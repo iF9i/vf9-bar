@@ -262,6 +262,8 @@ pub struct Look {
 #[serde(default)]
 pub struct Bar {
     pub edge: Edge,
+    /// Home as an island at the top, while the rest stays at the bottom.
+    pub island: bool,
     pub order: Vec<Island>,
     /// The first member keeps its place and its glass.
     pub joined: Vec<Vec<Island>>,
@@ -308,6 +310,11 @@ impl Bar {
 
     pub fn glass(&self, i: Island) -> Island {
         self.parts(&i)[0]
+    }
+
+    /// With the whole bar at the top there is nothing to take up there.
+    pub fn floats_home(&self) -> bool {
+        self.island && self.edge == Edge::Bottom
     }
 
     pub fn glasses(&self) -> Vec<Island> {
@@ -526,6 +533,7 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
+            island: false,
             order: vec![Memory, Cpu, Status, Pill, Apps],
             joined: vec![],
             screens: Screens::All,

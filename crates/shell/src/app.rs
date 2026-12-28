@@ -1925,7 +1925,13 @@ impl App {
         self.depth(s).is_some_and(|d| (d as f32) <= (6.0 * s.scale).max(4.0))
     }
     fn near(&self, s: &Overlay) -> bool {
-        self.depth(s).is_some_and(|d| (d as f32) < 80.0 * s.scale)
+        // The island at the top is far from the edge the bar is at.
+        let on_island = || {
+            let (x, y) = self.pointer();
+            let (x, y) = s.desktop_point(x, y);
+            self.st.cfg.bar.floats_home() && s.island(Island::Pill).is_some_and(|r| r.inset(-40.0, -40.0).contains(x, y))
+        };
+        self.depth(s).is_some_and(|d| (d as f32) < 80.0 * s.scale) || on_island()
     }
 
     fn power(&mut self) -> bool {

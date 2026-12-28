@@ -435,6 +435,9 @@ fn rows(l: &mut List, p: Page) {
         Page::Bar => {
             l.section(tr("Position"));
             l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
+            if cfg.bar.edge == Edge::Bottom {
+                l.pick(tr("Home"), "", picks!(cfg.bar.island, bar.island; tr("On the bar") => false, tr("Island on top") => true));
+            }
             // With a single screen there is nothing to choose.
             if st.monitors > 1 {
                 let sub = if cfg.bar.screens == Screens::Others { tr("The main screen keeps the Windows taskbar and its keys.") } else { "" };

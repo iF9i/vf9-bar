@@ -286,6 +286,7 @@ Animations are off in Windows, so they are off here too. = الحركة متوق
 Place on the screen = المكان على الشاشة
 Bottom = الأسفل
 Top = الأعلى
+Island on top = جزيرة فوق
 Open apps = التطبيقات المفتوحة
 On the bar of each screen = في شريط كل شاشة
 All on main = الكل على الرئيسية

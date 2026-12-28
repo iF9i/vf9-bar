@@ -64,7 +64,8 @@ pub struct Cargo {
 /// Which island a panel grows out of, if it does. While a pinned one has the place of an island, the others float beside it.
 pub fn grows_from(st: &State, p: &Panel) -> Option<Island> {
     let taken = || st.pinned.iter().any(|o| o.monitor == p.monitor && matches!(o.hold, Hold::Island(_)));
-    if st.cfg.bar.floating_panels || taken() {
+    // Start stays with its button, at the bottom.
+    if st.cfg.bar.floating_panels || taken() || st.cfg.bar.floats_home() && p.what == What::Start {
         None
     } else {
         panel_owner(&p.what)
@@ -84,7 +85,7 @@ pub fn button_of(st: &State, w: &What) -> Island {
     match w {
         What::Widget(i) | What::Joined(i) => st.cfg.bar.glass(*i),
         What::Weather | What::Quick(_) => Island::Status,
-        What::Start if st.cfg.bar.floating_panels => Island::Apps,
+        What::Start if st.cfg.bar.floating_panels || st.cfg.bar.floats_home() => Island::Apps,
         What::Windows(_) => Island::Apps,
         _ => Island::Pill,
     }
@@ -402,7 +403,10 @@ impl Overlay {
         }
         // The pinned one takes the place of its island.
         let seat = seated.and_then(|(i, no, at, _)| {
-            layout::hold(&mut places, i, at.cx(), self.ctx);
+            // The island at the top is not part of the row.
+            if !(i == Island::Pill && st.cfg.bar.floats_home()) {
+                layout::hold(&mut places, i, at.cx(), self.ctx);
+            }
             Some((i, no, places.remove(places.iter().position(|p| p.0 == i)?).1))
         });
         if let Some((Island::Pill, _, r)) = seat.filter(|_| matches!(st.pill(), Pill::Toast | Pill::Volume | Pill::Shot)) {
@@ -417,8 +421,8 @@ impl Overlay {
                 p.1.x = x - p.1.w / 2.0;
             }
         }
-        let bottom = st.cfg.bar.edge == Edge::Bottom;
-        let edge = if bottom { (0.5, 1.0) } else { (0.5, 0.0) };
+        let ctx = self.ctx;
+        let edge = |r: Rect| if layout::near_top(st, ctx, r) { (0.5, 0.0) } else { (0.5, 1.0) };
         let size = (self.m.w as f32, self.m.h as f32);
         let first = self.bar.is_empty();
         let unseen = std::mem::take(&mut self.unseen);
@@ -451,7 +455,7 @@ impl Overlay {
                     self.bar.push((*i, s));
                 }
                 None => {
-                    let s = Surface::new(&cx, &self.style, size, &what, *r, edge)?;
+                    let s = Surface::new(&cx, &self.style, size, &what, *r, edge(*r))?;
                     let c = Carrier::new(&self.gfx, &s.glass)?;
                     self.bars.Children()?.InsertAtTop(&c.visual)?;
                     if first || !self.side.shows(*i) {
@@ -512,9 +516,9 @@ impl Overlay {
                     self.pins.push((no, s));
                 }
                 None => {
-                    let s = Surface::new(&cx, &self.style, size, &p.what, r, edge)?;
+                    let s = Surface::new(&cx, &self.style, size, &p.what, r, edge(r))?;
                     self.below.Children()?.InsertAtTop(&s.glass.root)?;
-                    s.glass.pop_in((from.cx() * self.scale, if bottom { r.bottom() } else { r.y } * self.scale), motion.popover())?;
+                    s.glass.pop_in((from.cx() * self.scale, if edge(r).1 == 1.0 { r.bottom() } else { r.y } * self.scale), motion.popover())?;
                     self.pins.push((no, s));
                 }
             }
@@ -544,7 +548,8 @@ impl Overlay {
             }
             r
         };
-        let slots = [(&mut self.pop, floating(&panel, false), edge), (&mut self.sheet, floating(&panel, true), (0.5, 0.5)), (&mut self.menu, menu, (0.0, 0.0)), (&mut self.tip, tip, edge)];
+        // Without one of its own, it grows from the edge it is at.
+        let slots = [(&mut self.pop, floating(&panel, false), None), (&mut self.sheet, floating(&panel, true), Some((0.5, 0.5))), (&mut self.menu, menu, Some((0.0, 0.0))), (&mut self.tip, tip, None)];
         for (slot, want, anchor) in slots {
             match (slot.as_mut(), want) {
                 (Some(s), Some(p)) => {
@@ -556,12 +561,13 @@ impl Overlay {
                 }
                 (None, Some(p)) => {
                     let r = rect_of(&p);
+                    let anchor = anchor.unwrap_or_else(|| edge(r));
                     let s = Surface::new(&cx, &self.style, size, &p.what, r, anchor)?;
                     self.panels.Children()?.InsertAtTop(&s.glass.root)?;
                     let at = match &p.what {
                         What::Menu(_) => (p.from.x, p.from.y),
                         _ if anchor == (0.5, 0.5) => (r.cx(), r.cy()),
-                        _ => (p.from.cx(), if bottom { r.bottom() } else { r.y }),
+                        _ => (p.from.cx(), if anchor.1 == 1.0 { r.bottom() } else { r.y }),
                     };
                     let time = if p.what == What::Switcher { motion.popover().mul_f32(0.6) } else { motion.popover() };
                     s.glass.pop_in((at.0 * self.scale, at.1 * self.scale), time)?;
@@ -695,7 +701,7 @@ impl Overlay {
     /// The open popover and what is between it and the edge, on the desktop.
     pub fn nest(&self, st: &State) -> Option<Rect> {
         let r = self.pop.as_ref()?.rect;
-        let r = if st.cfg.bar.edge == Edge::Bottom { rect(r.x, r.y, r.w, self.ctx.h - r.y) } else { rect(r.x, 0.0, r.w, r.bottom()) };
+        let r = if layout::near_top(st, self.ctx, r) { rect(r.x, 0.0, r.w, r.bottom()) } else { rect(r.x, r.y, r.w, self.ctx.h - r.y) };
         Some(px(r, self.scale).offset(self.m.x as f32, self.m.y as f32))
     }
     /// Drop the thumbnail composition device after a display or graphics reset and refresh any open preview.
@@ -816,9 +822,10 @@ impl Overlay {
     fn to_the_edge(&self, st: &State, i: Island, r: Rect) -> Rect {
         let corner = i == Island::ShowDesktop && r.right() > self.ctx.w - layout::MARGIN - 1.0;
         let r = if corner { rect(r.x, r.y, self.ctx.w - r.x, r.h) } else { r };
-        match st.cfg.bar.edge {
-            Edge::Bottom => rect(r.x, r.cy(), r.w, self.ctx.h - r.cy()),
-            Edge::Top => rect(r.x, 0.0, r.w, r.cy()),
+        if layout::near_top(st, self.ctx, r) {
+            rect(r.x, 0.0, r.w, r.cy())
+        } else {
+            rect(r.x, r.cy(), r.w, self.ctx.h - r.cy())
         }
     }
 
@@ -931,7 +938,6 @@ impl Overlay {
     fn carry(&self, st: &State, motion: Motion, from: Option<f32>, which: impl Fn(Island) -> Option<bool>) -> Duration {
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         let x = from.unwrap_or(self.ctx.w / 2.0);
-        let dy = if st.cfg.bar.edge == Edge::Bottom { 76.0 } else { -76.0 } * self.scale;
         // The pill alone comes out from below itself.
         let far = |r: Rect| if self.alone { 0.0 } else { (r.x - x).max(x - r.right()).max(0.0) };
         let list: Vec<_> = self.bar.iter().filter_map(|(i, s)| Some((*i, s, &self.carriers.iter().find(|c| c.0 == *i)?.1, which(*i)?))).collect();
@@ -939,6 +945,7 @@ impl Overlay {
         let mut longest = Duration::ZERO;
         for (i, s, c, on) in list {
             let f = far(s.rect);
+            let dy = if layout::near_top(st, self.ctx, s.rect) { -76.0 } else { 76.0 } * self.scale;
             // Gathered under the pointer, from where they spread out.
             let pull = if self.alone { 0.0 } else { ((x - s.rect.cx()) * 0.24).clamp(-150.0, 150.0) * self.scale };
             let _ = if on {
@@ -1063,7 +1070,7 @@ impl Overlay {
     /// An island rises to meet the pointer.
     pub fn lift(&self, st: &State, i: Island, up: bool, motion: Motion) {
         let Some(s) = self.surface(Slot::Bar(i)).filter(|s| i != Island::Apps && (!up || matches!(s.what, What::Island(_)))) else { return };
-        let dy = if st.cfg.bar.edge == Edge::Bottom { -3.0 } else { 3.0 } * self.scale;
+        let dy = if layout::near_top(st, self.ctx, s.rect) { 3.0 } else { -3.0 } * self.scale;
         let _ = s.glass.lift(if up && !motion.reduced { dy.round() } else { 0.0 }, motion.follow());
     }
     /// Would something of this size show here, with the pointer there on the desktop?

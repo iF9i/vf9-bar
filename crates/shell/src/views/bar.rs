@@ -352,13 +352,9 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             }
             let now = format!("{}, {}", if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name }, percent(st.sound.volume));
             chunk(f, tr("Quick settings"), now, Act::Toggle(What::Quick(Quick::Main)), &mut |f| {
-                if !st.in_use.microphone.is_empty() {
-                    f.icon(g::MIC, 13.0, c.warn);
-                    f.gap(7.0);
-                }
-                if !st.in_use.camera.is_empty() {
-                    f.icon(g::CAMERA, 13.0, c.good);
-                    f.gap(7.0);
+                // The island at the top says it, when there is one.
+                if !st.cfg.bar.floats_home() {
+                    listening(f, st);
                 }
                 f.icon(net_glyph(st), 15.0, if st.net.online { c.text } else { c.dim });
                 f.gap(8.0);
@@ -373,7 +369,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             // Not read out every second.
             let now = smooth_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now));
             let (time, widest) = st.bar_clock();
-            if let Some(p) = &st.praying {
+            if let Some(p) = st.praying.as_ref().filter(|_| !st.cfg.bar.floats_home()) {
                 let (i, left) = smooth_core::prayer::next(&p.times, p.tomorrow_fajr, minutes(st.now));
                 let soon = left <= smooth_core::prayer::COUNTDOWN;
                 let when = if soon { tr("in {} min").replace("{}", &left.to_string()) } else { st.clock((minutes(st.now) + left).rem_euclid(1440)) };
@@ -383,11 +379,13 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     f.text(&when, ty::BODY, 600, if soon { c.accent } else { c.text });
                 });
             }
-            chunk(f, tr("Home"), now, Act::Toggle(What::Home), &mut |f| {
-                f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), ty::BODY, 400, c.dim);
-                f.gap(7.0);
-                f.sized(&time, &widest, ty::BODY, 600, c.text);
-            });
+            if !st.cfg.bar.floats_home() {
+                chunk(f, tr("Home"), now, Act::Toggle(What::Home), &mut |f| {
+                    f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), ty::BODY, 400, c.dim);
+                    f.gap(7.0);
+                    f.sized(&time, &widest, ty::BODY, 600, c.text);
+                });
+            }
             f.gap(6.0);
             return;
         }
@@ -636,6 +634,8 @@ pub fn shot_place(st: &State) -> Option<Rect> {
 fn pill(f: &mut Flow, st: &State) {
     let c = f.c;
     match st.pill() {
+        // The island has the time instead.
+        Pill::Idle if st.cfg.bar.floats_home() => f.gap(18.0),
         Pill::Idle => {
             f.gap(18.0);
             f.icon(g::HOME, 16.0, c.dim);
@@ -773,6 +773,57 @@ fn pill(f: &mut Flow, st: &State) {
             f.gap(18.0);
         }
     }
+    if st.cfg.bar.floats_home() && !matches!(st.pill(), Pill::Toast | Pill::Volume | Pill::Shot) {
+        island_tail(f, st);
+    }
+}
+
+/// Who has the microphone or the camera.
+fn listening(f: &mut Flow, st: &State) {
+    let c = f.c;
+    for (on, glyph, col) in [(&st.in_use.microphone, g::MIC, c.warn), (&st.in_use.camera, g::CAMERA, c.good)] {
+        if !on.is_empty() {
+            f.icon(glyph, 13.0, col);
+            f.gap(7.0);
+        }
+    }
+}
+
+/// What the island says besides its news: a player next to the timer, who listens, the time, and at rest the date and the next prayer.
+fn island_tail(f: &mut Flow, st: &State) {
+    let c = f.c;
+    let idle = st.pill() == Pill::Idle;
+    if let Some(t) = st.track.as_ref().filter(|t| t.playing && st.pill() == Pill::Timer) {
+        f.add(24.0, |ui, r| {
+            let r = r.center(24.0, 24.0);
+            match &st.cover {
+                Some(k) => ui.p.image(&k.1, r, r.h / 2.0, 1.0),
+                None => ui.picture(&IconRef::App(t.app.clone()), r),
+            }
+        });
+        f.gap(10.0);
+    }
+    listening(f, st);
+    if idle {
+        let day = st.today();
+        f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), ty::BODY, 400, c.dim);
+        f.gap(8.0);
+    } else {
+        f.add(1.0, |ui, r| ui.p.fill(r.inset(0.0, 12.0), 0.0, c.line));
+        f.gap(12.0);
+    }
+    let (time, widest) = st.bar_clock();
+    f.sized(&time, &widest, ty::BODY, 600, c.text);
+    if let Some(p) = st.praying.as_ref().filter(|_| idle) {
+        let (i, left) = smooth_core::prayer::next(&p.times, p.tomorrow_fajr, minutes(st.now));
+        let soon = left <= smooth_core::prayer::COUNTDOWN;
+        let when = if soon { tr("in {} min").replace("{}", &left.to_string()) } else { st.clock((minutes(st.now) + left).rem_euclid(1440)) };
+        f.gap(14.0);
+        f.text(prayer_name(i), ty::BODY, 400, c.dim);
+        f.gap(6.0);
+        f.text(&when, ty::BODY, 600, if soon { c.accent } else { c.text });
+    }
+    f.gap(18.0);
 }
 
 #[cfg(test)]

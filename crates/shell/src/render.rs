@@ -26,7 +26,7 @@ use std::time::{Duration, Instant};
 use windows::core::Result;
 use windows::Win32::System::WinRT::*;
 
-/// `what out.png [light] [en|pl|ru|…] [scale=1.5] [scroll=300] [wall=picture.jpg] [accent=#rrggbb]`
+/// `what out.png [light] [island] [en|pl|ru|…] [scale=1.5] [scroll=300] [wall=picture.jpg] [accent=#rrggbb]`
 /// With an accent the picture is used as it is, so that several views can be put back into one scene.
 pub fn run(args: &[String]) -> Result<()> {
     unsafe {
@@ -41,6 +41,7 @@ pub fn run(args: &[String]) -> Result<()> {
         let name = args.first().map_or("bar", |s| s.as_str());
         let scroll: f32 = val("scroll").and_then(|s| s.parse().ok()).unwrap_or(if name == "settings-bar" { 1050.0 } else { 0.0 });
         let mut st = demo(!has("light"), val("wall"), val("accent").and_then(Color::parse));
+        st.cfg.bar.island = has("island");
         crate::typeface::choose(&gfx, &st.cfg.look.font);
         if name == "layers" {
             let dir = std::path::PathBuf::from(args.get(1).map_or(".", |s| s.as_str()));
@@ -631,7 +632,8 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32, scroll: f32) -> R
     let sh = &gfx.shared;
     let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
     let (w, h) = match list.first() {
-        None => (1920.0, 130.0),
+        // The island is at the other end of the screen.
+        None => (1920.0, if st.cfg.bar.floats_home() { 1080.0 } else { 130.0 }),
         Some(x) => {
             let s = views::size(st, sh, ctx, x);
             (s.0 + 80.0, s.1 + 80.0)

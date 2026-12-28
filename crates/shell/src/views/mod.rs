@@ -79,7 +79,9 @@ pub fn title(st: &State, w: &What) -> String {
 pub fn topics(st: &State, w: &What) -> u32 {
     // Each of them says whether it is pinned.
     let pin = if st.pin_no(w).is_some() { topic::VIEW } else { 0 };
-    pin | match w {
+    // The island at the top also has the clock and says who listens.
+    let island = if st.cfg.bar.floats_home() && matches!(w, What::Island(smooth_core::config::Island::Pill)) { topic::SECONDS | topic::PRIVACY } else { 0 };
+    pin | island | match w {
         What::Island(i) => st.cfg.bar.parts(i).iter().fold(0, |bits, &part| bits | single_topics(&What::Island(part))),
         What::Joined(i) => st.cfg.bar.parts(i).iter().fold(0, |bits, &part| bits | single_topics(&What::Widget(part))),
         _ => single_topics(w),
