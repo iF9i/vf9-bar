@@ -65,6 +65,7 @@ impl App {
                     self.open(w, Some(at.monitor), from)
                 }
             }
+            Act::Close if matches!(self.panel(), Some(What::Settings(_))) => self.dismiss_panel(true),
             Act::Close => self.close(true),
             Act::PinPanel => self.pin_panel(at.slot),
 

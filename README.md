@@ -35,6 +35,7 @@ VF9 Bar **نسخة معدّلة** من [Smooth](https://github.com/fursonek/smoo
 - إطفاء خيار هدوء الصلاة ينهي الهدوء على طول.
 - تغيير لغة البرنامج ما عاد يكرر الوضع لما تحفظه من جديد.
 - زر خلفية الوضع صار يقول لك إذا خلفيتك لون سادة بدل ما يسكت.
+- صفحة الإعدادات ما عاد تختفي إلا بزر X (أو لما يغطي الشاشة فيديو أو لعبة).
 
 **في 1.6.0**
 - دمجنا جديد المصدر (من أصحابه): شحن الأجهزة اللاسلكية، تثبيت اللوحات، دمج أجزاء الشريط، البحث في الإعدادات، تنبيهات الجهاز، حرارة الأقراص، قوائم Spotify، والمتبقي من اشتراكات أدوات الذكاء الاصطناعي.
@@ -83,7 +84,7 @@ In 1.3.1: sandboxed programs can no longer put made-up icons or notifications on
 
 In 1.6.1: opening a mode no longer switches off a "do not disturb" you turned on yourself; music you play and pause during
 the prayer quiet is not resumed afterwards; turning the prayer quiet off ends it at once; saving a mode after changing
-language no longer makes a second one; the mode wallpaper button says why it cannot use a plain colour.
+language no longer makes a second one; the mode wallpaper button says why it cannot use a plain colour; the settings stay until their X is pressed (a full-screen video or game still closes them).
 
 In 1.6.0: merged upstream updates (their authors' work); updates now come only from this repository's releases (a daily
 check, one click to install, the file's SHA-256 is verified); ready modes for work, games and study; an option to pause

@@ -217,6 +217,8 @@ pub struct App {
     pub key_used: bool,
     /// The panel was opened by pointing, so it leaves with the pointer and never takes the keyboard.
     pub soft: bool,
+    /// The settings, while another panel has their place. They come back when it closes.
+    parked: Option<Panel>,
     /// The window and the pinned panel whose field has the keyboard.
     pub on_pin: Option<(isize, u8)>,
     /// The volume of each program is on show.
@@ -365,6 +367,7 @@ impl App {
             focus: None,
             focus_name: String::new(),
             soft: false,
+            parked: None,
             on_pin: None,
             mixing: false,
             before: 0,
@@ -1810,7 +1813,8 @@ impl App {
         if changed {
             self.game = game;
             if game {
-                self.close(false);
+                self.parked = None;
+                self.dismiss_panel(false);
                 self.take_keys();
             } else {
                 self.take_over();
@@ -1833,7 +1837,7 @@ impl App {
         }
         // The settings stay open next to other windows, but not on top of a video.
         if self.shown.panel.as_ref().is_some_and(|p| matches!(p.what, What::Settings(_)) && wins::fullscreen(front) == Some(p.monitor)) {
-            self.close(false);
+            self.dismiss_panel(false);
         }
         self.aside();
     }
@@ -2042,6 +2046,7 @@ impl App {
             self.st.drafts.remove(&Field::Settings);
         }
         let was = std::mem::take(&mut self.soft);
+        self.park(&what);
         self.shown.panel = Some(Panel::new(what.clone(), monitor, from.unwrap_or_default()));
         self.on_pin = None;
         self.make_way();
@@ -2083,6 +2088,7 @@ impl App {
         if let What::Joined(i) = what {
             self.prepare_group(i);
         }
+        self.park(&what);
         self.shown.panel = Some(Panel::new(what, monitor, from));
         self.shown.tip = None;
         self.soft = true;
@@ -2183,8 +2189,37 @@ impl App {
             _ => {}
         }
     }
-    /// Close what is open. `back`: return the keyboard to whoever had it. Pinned panels stay.
+    /// Before `next` takes the place of what is open.
+    fn park(&mut self, next: &What) {
+        if matches!(next, What::Settings(_)) {
+            self.parked = None;
+        } else if matches!(self.panel(), Some(What::Settings(_))) {
+            self.commit_field();
+            self.parked = self.shown.panel.take();
+        }
+    }
+    /// Close what is open. `back`: return the keyboard to whoever had it. Pinned panels stay, and so do the settings: only
+    /// their X ends them (`dismiss_panel`), everything else just takes the keyboard from them.
     pub fn close(&mut self, back: bool) {
+        if matches!(self.panel(), Some(What::Settings(_))) {
+            self.clear_tray_menu();
+            self.close_menu();
+            self.shown.tip = None;
+            self.commit_field();
+            self.set_field(None);
+            self.focus = None;
+            self.dirty |= topic::VIEW;
+            return self.give_back(back);
+        }
+        self.dismiss_panel(back);
+        if self.shown.panel.is_none() {
+            if let Some(p) = self.parked.take().filter(|p| self.screen(p.monitor).is_some()) {
+                self.shown.panel = Some(p);
+                self.dirty |= topic::VIEW;
+            }
+        }
+    }
+    pub fn dismiss_panel(&mut self, back: bool) {
         self.clear_tray_menu();
         self.close_menu();
         self.shown.tip = None;
