@@ -41,6 +41,7 @@ VF9 Bar **نسخة معدّلة** من [BirdBar 1.3.0](https://github.com/bbirdg
 - الاسم والشعار وأيقونة البرنامج وألوان الشعار، وهوية البرنامج في ويندوز (ما يتعارض مع BirdBar).
 - أسماء الخطوط (مبنية على Montserrat وAlexandria برخصة SIL OFL).
 - ملف التثبيت يحط معه الكود المصدري.
+- (1.3.1) البرامج المعزولة (sandboxed) ما تقدر تحط أيقونات أو تنبيهات مزيفة على الشريط.
 
 **شلنا**
 - فحص التحديثات، عشان ما ينزّل ملف المشروع الأصلي فوق نسختنا.
@@ -68,6 +69,7 @@ Weather and town search by [Open-Meteo](https://open-meteo.com/) (CC BY 4.0). Li
 Changed on 2026-12-28: added Umm al-Qura prayer times, app groups, a town step in the welcome screen and a custom accent
 colour; the pill now stays in the middle of the screen; new name, logo and program identity; fonts renamed; no update
 check; upstream's changelog, pictures and release workflows removed.
+In 1.3.1: sandboxed programs can no longer put made-up icons or notifications on the bar.
 
 ### Build
 
