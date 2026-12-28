@@ -728,7 +728,7 @@ fn rows(l: &mut List, p: Page) {
             } else {
                 l.row(&format!("{} {}", tr("Version"), Version::own()), "", 0.0);
             }
-            l.note(tr("Made from BirdBar 1.5.0 and Smooth 0.6.0 by fursonek and contributors"));
+            l.note(tr("Made from Smooth 0.6.0 by fursonek and contributors"));
             l.note(tr("Free software under the GPL 3.0 licence. An independent project, not connected with Microsoft."));
             l.button(tr("Quit"), tr("The Windows taskbar comes back at once"), tr("Quit"), Act::Quit);
         }
