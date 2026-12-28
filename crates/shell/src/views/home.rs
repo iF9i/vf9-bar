@@ -10,6 +10,8 @@ use smooth_core::i18n::{capital, day_month, long_date, rough, span, tr, weekday,
 use smooth_core::{rect, Rect};
 
 const W: f32 = 456.0;
+/// From the island it opens sideways: the day on one side, what is kept on the other.
+const WIDE: f32 = 760.0;
 const PAD: f32 = 18.0;
 const LIST: f32 = 186.0;
 const TABS: f32 = 36.0 + GAP + LIST + GAP;
@@ -69,14 +71,24 @@ fn notification_height(st: &State, alerts: f32) -> f32 {
     }
 }
 
+/// Two columns need something for each, and the room.
+fn wide(st: &State, ctx: Ctx) -> bool {
+    st.cfg.bar.floats_home() && ctx.w >= WIDE + 16.0 && tab(st, ctx).is_some() && (st.cfg.home.calendar || st.cfg.home.timer || player_head(st).is_some())
+}
+
 pub fn size(st: &State, sh: &Shared, ctx: Ctx) -> (f32, f32) {
+    let agenda = if st.cfg.home.calendar { agenda_height(st) } else { 0.0 };
+    if wide(st, ctx) {
+        let day = base_height(st) + agenda + if st.cfg.home.calendar { 0.0 } else { PAD };
+        let kept = PAD + 62.0 + TABS - GAP + PAD;
+        return (WIDE, day.max(kept).min(ctx.h - 24.0));
+    }
     let extra = match tab(st, ctx) {
         Some(Tab::Notes) => TABS - LIST + notification_height(st, super::pc_alerts::height(st, sh, W - 2.0 * PAD)),
         Some(_) => TABS,
         None if whole_day(st) || playlists::open(st) => TABS,
         None => 0.0,
     };
-    let agenda = if st.cfg.home.calendar { agenda_height(st) } else { 0.0 };
     (W, (base_height(st) + agenda + extra).min(ctx.h - 24.0))
 }
 
@@ -103,6 +115,12 @@ pub fn draw(ui: &mut Ui) {
     ui.text(&capital(weekday(st.today().weekday())), rect(head.x, head.y + 2.0, head.w, 26.0), ty::TITLE, 600, c.text);
     ui.text(&day_month(st.today()), rect(head.x, head.y + 28.0, head.w, 18.0), ty::SMALL, 400, c.dim);
 
+    let mut kept = None;
+    if wide(st, ui.ctx) {
+        if let [day, side] = a.columns(2, GAP)[..] {
+            (a, kept) = (day, Some(side));
+        }
+    }
     if let Some(p) = player_height(st, ui.p.area().h) {
         player(ui, a.cut_top(p));
         a.cut_top(GAP);
@@ -123,14 +141,21 @@ pub fn draw(ui: &mut Ui) {
                 (if n > 0 { format!("{name}  {n}") } else { name.to_string() }, t == on, Act::Tab(t))
             })
             .collect();
-        ui.segments(a.cut_top(36.0), &items);
-        a.cut_top(GAP);
+        // Beside the day in two columns, below it otherwise.
+        let beside = kept.is_some();
+        let at = kept.as_mut().unwrap_or(&mut a);
+        ui.segments(at.cut_top(36.0), &items);
+        at.cut_top(GAP);
         // In week view the tabs stay reachable. Give the agenda room for at least one row.
-        let alerts = if on == Tab::Notes { super::pc_alerts::height(st, ui.p.shared(), a.w) } else { 0.0 };
+        let alerts = if on == Tab::Notes { super::pc_alerts::height(st, ui.p.shared(), at.w) } else { 0.0 };
         let height = if on == Tab::Notes { notification_height(st, alerts) } else { LIST };
         let room = ui.p.area().h - base_height(st) - (TABS - LIST);
-        let mut list = a.cut_top(if h.calendar { (room - 40.0).clamp(84.0, height) } else { height });
-        a.cut_top(10.0);
+        let mut list = at.cut_top(match () {
+            _ if beside => at.h,
+            _ if h.calendar => (room - 40.0).clamp(84.0, height),
+            _ => height,
+        });
+        at.cut_top(10.0);
         if on == Tab::Todo {
             ui.field(list.cut_bottom(36.0), Field::Todo, tr("Add a to-do"), Some(g::ADD), ty::BODY);
             list.cut_bottom(6.0);
@@ -629,5 +654,18 @@ mod tests {
         st.whole_day = true;
         st.show_tab(Tab::Stash);
         assert_eq!(tab(&st, small), Some(Tab::Stash));
+    }
+
+    #[test]
+    fn from_the_island_home_is_wide_and_short() {
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        let mut st = State::new(Default::default(), look);
+        let sh = smooth_compose::Gfx::fonts().unwrap();
+        let ctx = Ctx { apps: 0, monitor: 0, w: 1920.0, h: 1080.0 };
+        let tall = size(&st, &sh, ctx);
+        st.cfg.bar.island = true;
+        let wide = size(&st, &sh, ctx);
+        assert!(wide.0 > tall.0 && wide.1 < tall.1, "{wide:?} {tall:?}");
+        assert_eq!(size(&st, &sh, Ctx { w: 700.0, ..ctx }), tall, "no room to be wide");
     }
 }
