@@ -227,6 +227,15 @@ fn strip(ui: &mut Ui, w: &What) {
     let shown: Vec<_> = pages.into_iter().filter(|p| p.0).collect();
     let (cell, gap) = (40.0, 8.0);
     let mut a = ui.p.area();
+    if matches!(w, What::Home | What::Lists) {
+        ui.pin_at(smooth_core::rect(a.right() - 38.0, a.y + 9.0, 28.0, 28.0), w);
+    }
+    if let Some(r) = st.update.newer() {
+        let b = smooth_core::rect(a.x + 10.0, a.y + 9.0, 28.0, 28.0);
+        ui.p.fill(b, 14.0, ui.c.accent.alpha(0.18));
+        ui.p.icon(g::DOWNLOAD, b, 14.0, ui.c.accent);
+        ui.icon_spot(b, &tr("Update to {}").replace("{}", &r.version.to_string()), 14.0, Act::Open(What::Update));
+    }
     a.cut_top(8.0);
     let mut row = a.cut_top(30.0).center(shown.len() as f32 * (cell + gap) - gap, 30.0);
     for (_, glyph, name, on, act) in shown {

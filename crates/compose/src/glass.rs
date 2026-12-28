@@ -166,6 +166,25 @@ impl Glass {
         kids.InsertAtTop(&body)?;
         kids.InsertAtTop(&rim)?;
         kids.InsertAtTop(&above)?;
+        // Where black glass meets the top of the screen it flares out into it, like a notch: a little square on each side
+        // with a quarter circle bitten out. Drawn a hundred wide and scaled to half the corner.
+        const EAR: &str = "(g.r * 0.5)";
+        for right in [false, true] {
+            let ear = c.CreateShapeVisual()?;
+            ear.SetSize(Vector2 { X: 100.0, Y: 100.0 })?;
+            let ring = c.CreateEllipseGeometry()?;
+            ring.SetCenter(Vector2 { X: if right { 100.0 } else { 0.0 }, Y: 100.0 })?;
+            ring.SetRadius(Vector2 { X: 130.0, Y: 130.0 })?;
+            let shape = c.CreateSpriteShapeWithGeometry(&ring)?;
+            shape.SetStrokeThickness(60.0)?;
+            shape.SetStrokeBrush(&c.CreateColorBrushWithColor(windows::UI::Color { A: 255, R: 0, G: 0, B: 0 })?)?;
+            ear.Shapes()?.Append(&shape)?;
+            let side = if right { "g.w - 0.5".to_string() } else { format!("0.5 - {EAR}") };
+            ear.StartAnimation(h!("Offset"), &expr(&HSTRING::from(format!("Vector3(g.px - g.w * g.ax + {side}, 0, 0)")))?)?;
+            ear.StartAnimation(h!("Scale"), &expr(&HSTRING::from(format!("Vector3({EAR} / 100, {EAR} / 100, 1)")))?)?;
+            ear.StartAnimation(h!("Opacity"), &expr(h!("g.py - g.h * g.ay < 0.5 ? 1 : 0"))?)?;
+            root.Children()?.InsertAtTop(&ear)?;
+        }
         root.SetIsVisible(false)?;
         Ok(Glass {
             gfx: gfx.clone(),

@@ -12,6 +12,13 @@ use smooth_core::{rect, Rect};
 const W: f32 = 456.0;
 /// From the island Home is four squares.
 const TILE: f32 = 100.0;
+const TIMER_ROW: f32 = 52.0;
+
+fn tiles_height(st: &State) -> f32 {
+    let player = player_head(st).map_or(0.0, |p| 8.0 + p);
+    let timer = if st.cfg.home.timer { 8.0 + TIMER_ROW } else { 0.0 };
+    8.0 + TILE + player + timer + 14.0
+}
 const PAD: f32 = 18.0;
 const LIST: f32 = 186.0;
 const TABS: f32 = 36.0 + GAP + LIST + GAP;
@@ -83,27 +90,21 @@ fn tiles(st: &State) -> bool {
     st.cfg.bar.floats_home() && !st.month && !playlists::open(st) && !whole_day(st)
 }
 
-/// What comes next today: an appointment, or else a prayer.
-fn next_up(st: &State) -> (String, String) {
-    let today = st.agenda(st.today());
-    if let Some((start, _, title, ..)) = today.into_iter().find(|e| e.0 >= st.now) {
-        return (st.clock(minutes(start)), title);
-    }
-    if let Some(p) = &st.praying {
+/// What is still to come today, or else the next prayer.
+fn coming(st: &State) -> Vec<(String, String)> {
+    let mut v: Vec<_> = st.agenda(st.today()).into_iter().filter(|e| e.0 >= st.now).take(2).map(|(start, _, title, ..)| (st.clock(minutes(start)), title)).collect();
+    if let Some(p) = st.praying.as_ref().filter(|_| v.len() < 2) {
         let (i, left) = smooth_core::prayer::next(&p.times, p.tomorrow_fajr, minutes(st.now));
-        return (st.clock((minutes(st.now) + left).rem_euclid(1440)), prayer_name(i).to_string());
+        v.push((st.clock((minutes(st.now) + left).rem_euclid(1440)), prayer_name(i).to_string()));
     }
-    (String::new(), tr("Nothing planned").to_string())
+    v
 }
 
 fn squares(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area().inset(14.0, 0.0);
     a.cut_top(8.0);
-    let top = a.cut_top(TILE).columns(2, 8.0);
-    a.cut_top(8.0);
-    let low = a.cut_top(TILE).columns(2, 8.0);
-    let [day, timer, music, next] = [top[0], top[1], low[0], low[1]];
+    let [day, next] = a.cut_top(TILE).columns(2, 8.0)[..] else { return };
 
     ui.card(day);
     let mut d = day.inset(12.0, 10.0);
@@ -112,62 +113,32 @@ fn squares(ui: &mut Ui) {
     ui.text(&day_month(st.today()), d.cut_top(18.0), ty::SMALL, 400, c.dim);
     ui.spot(day, tr("Whole month"), round::CARD, Act::Month);
 
-    ui.card(timer);
-    let mut t = timer.inset(10.0, 10.0);
-    if let Some(x) = &st.timer {
-        let left = x.left().as_secs_f32();
-        ui.center(&countdown(left.ceil() as i64), t.cut_top(42.0), ty::HERO, 600, c.text);
-        t.cut_top(6.0);
-        let [p, s] = t.cut_top(32.0).center(76.0, 32.0).columns(2, 12.0)[..] else { return };
-        let (gl, l) = if x.paused.is_some() { (g::PLAY, tr("Resume")) } else { (g::PAUSE, tr("Pause")) };
-        ui.icon_button(p, gl, l, Act::TimerPause);
-        ui.icon_button(s, g::CLOSE, tr("End"), Act::TimerStop);
-    } else {
-        let focus = format!("{} {}", tr("Focus"), span(st.cfg.home.focus_minutes * 60));
-        ui.button(t.cut_top(36.0), Some(g::FOCUS), &focus, Kind::Primary, Act::Focus);
-        t.cut_top(8.0);
-        for (r, n) in t.cut_top(34.0).columns(2, 6.0).into_iter().zip([5, 15]) {
-            ui.button(r, None, &span(n * 60), Kind::Normal, Act::Timer(n * 60));
-        }
-    }
-
-    ui.card(music);
-    let mut m = music.inset(10.0, 9.0);
-    match st.track.as_ref().filter(|_| st.cfg.home.media) {
-        Some(x) => {
-            ui.out.player = Some(music);
-            let mut head = m.cut_top(40.0);
-            let cover = head.cut_left(40.0);
-            match &st.cover {
-                Some(k) => ui.p.image(&k.1, cover, round::CONTROL, 1.0),
-                None => ui.picture(&IconRef::App(x.app.clone()), cover.center(32.0, 32.0)),
-            }
-            head.cut_left(8.0);
-            ui.text(&x.title, head.cut_top(20.0), ty::SMALL, 600, c.text);
-            ui.text(&x.artist, head, ty::CAPTION, 400, c.dim);
-            m.cut_top(8.0);
-            use smooth_platform::media::Cmd;
-            ui.upright(m, |ui, m| transport_keys(ui, rect(m.x, m.y, m.w, 32.0), x.playing, x.can_prev.then_some(Cmd::Prev), Some(Cmd::Toggle), x.can_next.then_some(Cmd::Next)));
-        }
-        None => {
-            ui.center(tr("Nothing is playing"), m, ty::SMALL, 400, c.dim);
-        }
-    }
-
     ui.card(next);
-    let (when, what) = next_up(st);
     let mut n = next.inset(12.0, 10.0);
-    ui.p.icon(g::CALENDAR, rect(n.x, n.y, 18.0, 18.0), 14.0, c.dim);
-    n.cut_top(24.0);
-    ui.text(&when, n.cut_top(30.0), ty::TITLE, 600, c.text);
-    ui.text(&what, n.cut_top(20.0), ty::SMALL, 400, c.dim);
+    let list = coming(st);
+    if list.is_empty() {
+        ui.center(tr("Nothing planned"), n, ty::SMALL, 400, c.dim);
+    }
+    for (when, what) in list {
+        ui.text(&when, n.cut_top(20.0), ty::SMALL, 600, c.accent);
+        ui.text(&what, n.cut_top(20.0), ty::BODY, 600, c.text);
+    }
     ui.spot(next, tr("Whole month"), round::CARD, Act::Month);
+
+    if let Some(p) = player_head(st) {
+        a.cut_top(8.0);
+        player(ui, a.cut_top(p));
+    }
+    if st.cfg.home.timer {
+        a.cut_top(8.0);
+        timer(ui, a.cut_top(TIMER_ROW));
+    }
 }
 
 pub fn size(st: &State, sh: &Shared, ctx: Ctx) -> (f32, f32) {
     let agenda = if st.cfg.home.calendar { agenda_height(st) } else { 0.0 };
     if tiles(st) {
-        return (400.0, (8.0 + 2.0 * TILE + 8.0 + 14.0).min(ctx.h - 24.0));
+        return (400.0, tiles_height(st).min(ctx.h - 24.0));
     }
     let extra = match tab(st, ctx) {
         Some(Tab::Notes) => TABS - LIST + notification_height(st, super::pc_alerts::height(st, sh, W - 2.0 * PAD)),
@@ -277,7 +248,7 @@ pub fn lists_size(st: &State, sh: &Shared, ctx: Ctx) -> (f32, f32) {
     let list = if on == Tab::Stash {
         (rows(st, on) as f32 * row_height(on) + 36.0).clamp(150.0, PAGE_LIST)
     } else {
-        36.0 + GAP + PAGE_LIST.max(alerts)
+        36.0 + GAP + PAGE_LIST.max(alerts) + if on == Tab::Todo { 42.0 } else { 0.0 }
     };
     (400.0, (PAD + list + PAD).min(ctx.h - 70.0))
 }
@@ -301,6 +272,10 @@ pub fn lists_draw(ui: &mut Ui) {
         a.cut_top(GAP);
     }
     let alerts = if on == Tab::Notes { super::pc_alerts::height(st, ui.p.shared(), a.w) } else { 0.0 };
+    if on == Tab::Todo {
+        ui.field(a.cut_bottom(36.0), Field::Todo, tr("Add a to-do"), Some(g::ADD), ty::BODY);
+        a.cut_bottom(6.0);
+    }
     list_area(ui, a, on, alerts);
 }
 
@@ -791,7 +766,8 @@ mod tests {
         let ctx = Ctx { apps: 0, monitor: 0, w: 1920.0, h: 1080.0 };
         let long = size(&st, &sh, ctx);
         st.cfg.bar.island = true;
-        assert_eq!(size(&st, &sh, ctx), (400.0, 230.0));
+        assert_eq!(size(&st, &sh, ctx), (400.0, tiles_height(&st)), "the day and what is coming, with the timer under them");
+        assert!(tiles_height(&st) < 200.0);
         st.month = true;
         assert_eq!(size(&st, &sh, ctx).0, long.0);
     }

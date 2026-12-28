@@ -749,6 +749,15 @@ fn pill(f: &mut Flow, st: &State) {
             });
             f.gap(20.0);
         }
+        Pill::Live => {
+            let Some((_, glyph, words)) = &st.live else { return };
+            f.gap(18.0);
+            f.icon(*glyph, 16.0, c.accent);
+            f.gap(12.0);
+            let w = f.sh.measure(words, ty::BODY, 600, None).0.min(260.0).ceil() + 1.0;
+            f.add(w, |ui, r| ui.text(words, r, ty::BODY, 600, c.text));
+            f.gap(18.0);
+        }
         Pill::Volume => {
             let v = if st.sound.muted { 0.0 } else { st.sound.volume };
             f.gap(16.0);
@@ -775,7 +784,7 @@ fn pill(f: &mut Flow, st: &State) {
             f.gap(18.0);
         }
     }
-    if st.cfg.bar.floats_home() && !matches!(st.pill(), Pill::Toast | Pill::Volume | Pill::Shot) {
+    if st.cfg.bar.floats_home() && !matches!(st.pill(), Pill::Toast | Pill::Volume | Pill::Shot | Pill::Live) {
         island_tail(f, st);
     }
 }
@@ -791,7 +800,8 @@ fn listening(f: &mut Flow, st: &State) {
     }
 }
 
-/// What the island says besides its news: a player next to the timer, who listens, the time, and at rest the date and the next prayer.
+/// What the island says besides its news: a player next to the timer, who listens and the time. At rest the next prayer
+/// stands apart, on the other side.
 fn island_tail(f: &mut Flow, st: &State) {
     let c = f.c;
     let idle = st.pill() == Pill::Idle;
@@ -806,11 +816,7 @@ fn island_tail(f: &mut Flow, st: &State) {
         f.gap(10.0);
     }
     listening(f, st);
-    if idle {
-        let day = st.today();
-        f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), ty::BODY, 400, c.dim);
-        f.gap(8.0);
-    } else {
+    if !idle {
         f.add(1.0, |ui, r| ui.p.fill(r.inset(0.0, 12.0), 0.0, c.line));
         f.gap(12.0);
     }
@@ -826,7 +832,7 @@ fn island_tail(f: &mut Flow, st: &State) {
         let (i, left) = smooth_core::prayer::next(&p.times, p.tomorrow_fajr, minutes(st.now));
         let soon = left <= smooth_core::prayer::COUNTDOWN;
         let when = if soon { tr("in {} min").replace("{}", &left.to_string()) } else { st.clock((minutes(st.now) + left).rem_euclid(1440)) };
-        f.gap(14.0);
+        f.gap(52.0);
         f.text(prayer_name(i), ty::BODY, 400, c.dim);
         f.gap(6.0);
         f.text(&when, ty::BODY, 600, if soon { c.accent } else { c.text });

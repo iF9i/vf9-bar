@@ -470,6 +470,8 @@ impl Mode {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Pill {
     Volume,
+    /// The charger or another pair of ears, for a moment.
+    Live,
     Toast,
     Shot,
     Timer,
@@ -545,6 +547,8 @@ pub struct State {
     pub toast: Option<Toast>,
     pub shot: Option<Shot>,
     pub volume_until: Option<Instant>,
+    /// What the island has just noticed: until when, its sign and its words.
+    pub live: Option<(Instant, char, String)>,
     pub tray: Vec<os::tray::Icon>,
 
     pub weather: Option<Weather>,
@@ -658,6 +662,7 @@ impl State {
             toast: None,
             shot: None,
             volume_until: None,
+            live: None,
             tray: vec![],
             weather: None,
             town_query: 0,
@@ -867,6 +872,8 @@ impl State {
         let shot = self.shot.map(|s| s.until).filter(|t| *t > now);
         if self.volume_until.is_some_and(|t| t > now) {
             Pill::Volume
+        } else if self.live.as_ref().is_some_and(|l| l.0 > now) {
+            Pill::Live
         } else if shot.is_some() && shot > toast {
             // Of these two whichever came last.
             Pill::Shot

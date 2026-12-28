@@ -691,7 +691,7 @@ impl App {
         }
         // When does what the pill shows run out?
         let now = Instant::now();
-        let ends = [self.st.volume_until, self.st.toast.as_ref().map(|t| t.until), self.st.shot.map(|s| s.until)];
+        let ends = [self.st.live.as_ref().map(|l| l.0), self.st.volume_until, self.st.toast.as_ref().map(|t| t.until), self.st.shot.map(|s| s.until)];
         if let Some(t) = ends.into_iter().flatten().filter(|t| *t > now).min() {
             self.cancel(Tick::Pill);
             self.at(Tick::Pill, t);
@@ -1223,8 +1223,14 @@ impl App {
                 let mine = matches!(&self.grab, crate::input::Grab::Slide(Slide::Volume | Slide::App(_), ..));
                 if !mine && st.sound != s {
                     let turned = st.sound.device == s.device && (st.sound.volume, st.sound.muted) != (s.volume, s.muted);
+                    // Another pair of ears, not the first look at the sound.
+                    let ears = (!st.sound.device.is_empty() && st.sound.device != s.device).then(|| s.devices.iter().find(|d| d.id == s.device)).flatten().cloned();
                     st.sound = s;
                     self.dirty |= topic::SOUND;
+                    if let Some(d) = ears {
+                        let glyph = if d.headphones { crate::ui::g::HEADPHONES } else { crate::ui::g::SPEAKER };
+                        self.announce(glyph, d.name);
+                    }
                     if turned && self.bubble.1.volume(Instant::now()) {
                         self.instead_of_bubble();
                     }
@@ -1901,7 +1907,7 @@ impl App {
     fn news(&self, full: bool) -> bool {
         let (st, now) = (&self.st, Instant::now());
         let shot = st.shot.is_some_and(|s| s.until > now);
-        st.volume_until.is_some_and(|t| t > now) || !full && (shot || st.toast.as_ref().is_some_and(|t| t.until > now))
+        st.volume_until.is_some_and(|t| t > now) || !full && (st.live.as_ref().is_some_and(|l| l.0 > now) || shot || st.toast.as_ref().is_some_and(|t| t.until > now))
     }
     /// Where the pointer is on the desktop. Automatic checks only pretend to have one.
     pub fn pointer(&self) -> (i32, i32) {
@@ -1941,7 +1947,20 @@ impl App {
             self.st.battery = b;
             self.dirty |= topic::POWER;
         }
+        if let (Some(was), Some(is)) = (before, b) {
+            if was.plugged != is.plugged {
+                let words = if is.plugged { tr("Charging") } else { tr("On battery") };
+                self.announce(crate::views::bar::battery_glyph(&is), format!("{words}  {}", smooth_core::i18n::percent(is.percent)));
+            }
+        }
         power_source_changed(before, b)
+    }
+    /// The island comes out for a moment to say what has just changed.
+    fn announce(&mut self, glyph: char, words: String) {
+        if self.st.cfg.bar.floats_home() {
+            self.st.live = Some((Instant::now() + Duration::from_millis(2500), glyph, words));
+            self.dirty |= topic::VIEW;
+        }
     }
     fn refresh_power(&mut self) {
         let _ = self.to.power.send(power::Pick::Refresh);
