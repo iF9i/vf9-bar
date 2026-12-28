@@ -14,6 +14,7 @@ pub mod update;
 pub mod welcome;
 pub mod widgets;
 
+use smooth_core::i18n::tr;
 use crate::state::*;
 use crate::ui::{round, ty, Ctx, Ui};
 use smooth_compose::painter::Shared;
@@ -55,6 +56,7 @@ pub fn title(st: &State, w: &What) -> String {
     use smooth_core::i18n::tr;
     match w {
         What::Home => tr("Home").into(),
+        What::Lists => tr("Notifications").into(),
         What::Start => tr("Start").into(),
         What::Clips => tr("Clipboard").into(),
         What::Shot => tr("Screenshot").into(),
@@ -106,7 +108,7 @@ fn single_topics(w: &What) -> u32 {
         What::Island(I::Ai) | What::Widget(I::Ai) => AI | CLOCK | ICONS,
         What::Island(I::Batteries) | What::Widget(I::Batteries) => BATTERIES,
         What::Widget(_) | What::Joined(_) => VIEW,
-        What::Home => MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | LISTS | EDIT | VIEW | UPDATE,
+        What::Home | What::Lists => MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | LISTS | EDIT | VIEW | UPDATE,
         What::Start => SEARCH | ICONS | APPS | EDIT | VIEW,
         What::Clips => LISTS | ICONS | EDIT | VIEW | CLOCK,
         What::Shot => PILL | LISTS | ICONS | VIEW,
@@ -166,6 +168,7 @@ pub fn key(st: &State, w: &What) -> Key {
         What::Home if home::whole_day(st) => ("home with agenda".into(), st.day.days().to_string()),
         What::Home if playlists::open(st) => ("home with playlists".into(), format!("{:?} {}", st.music.place, st.music.newest_first())),
         What::Home => ("home".into(), format!("{:?}", st.tab)),
+        What::Lists => ("lists".into(), format!("{:?}", st.tab)),
         What::Quick(Quick::Main) => ("quick".into(), if st.mixer { "mixer".into() } else { "tray".into() }),
         What::Clips => ("clips".into(), format!("{:?}", st.sort)),
         // The results are chrome, not a list, and the panel changes size: a page change.
@@ -185,7 +188,39 @@ pub fn key(st: &State, w: &What) -> Key {
 
 /// Size in units of the interface, before scaling.
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
+    let (width, height) = plain_size(st, sh, ctx, w);
+    match deck(st, w) {
+        true => (width, (height + STRIP).min(ctx.h - 24.0)),
+        false => (width, height),
+    }
+}
+
+/// The strip of the island's pages.
+const STRIP: f32 = 46.0;
+
+/// Whether this is one of the pages of the island.
+fn deck(st: &State, w: &What) -> bool {
+    st.cfg.bar.floats_home() && matches!(w, What::Home | What::Lists | What::Clips | What::Quick(Quick::Main | Quick::Wifi | Quick::Bluetooth | Quick::Sound | Quick::Power))
+}
+
+fn strip(ui: &mut Ui, w: &What) {
+    let st = ui.st;
+    let h = &st.cfg.home;
+    let pages = [
+        (true, tr("Home"), matches!(w, What::Home), What::Home),
+        (true, tr("Control"), matches!(w, What::Quick(_)), What::Quick(Quick::Main)),
+        (h.stash, tr("Clipboard"), matches!(w, What::Clips), What::Clips),
+        (h.todo || h.notifications, tr("Notifications"), matches!(w, What::Lists), What::Lists),
+    ];
+    let items: Vec<_> = pages.into_iter().filter(|p| p.0).map(|(_, name, on, what)| (name.to_string(), on, Act::Open(what))).collect();
+    let mut a = ui.p.area().inset(16.0, 0.0);
+    a.cut_top(12.0);
+    ui.segments(a.cut_top(34.0), &items);
+}
+
+fn plain_size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
     match w {
+        What::Lists => home::lists_size(st, sh, ctx),
         What::Island(i) => bar::size(st, sh, ctx, *i),
         What::Home => home::size(st, sh, ctx),
         What::Start => start::size(st, ctx),
@@ -238,12 +273,20 @@ fn directed(ui: &mut Ui, w: &What, view: impl FnOnce(&mut Ui)) {
 }
 
 pub fn draw(ui: &mut Ui, w: &What) {
-    directed(ui, w, |ui| view(ui, w));
+    directed(ui, w, |ui| {
+        if deck(ui.st, w) {
+            strip(ui, w);
+            ui.p.top = STRIP;
+        }
+        view(ui, w);
+        ui.p.top = 0.0;
+    });
 }
 fn view(ui: &mut Ui, w: &What) {
     match w {
         What::Island(i) => bar::draw(ui, *i),
         What::Home => home::draw(ui),
+        What::Lists => home::lists_draw(ui),
         What::Start => start::draw(ui),
         What::Clips => clips::draw(ui),
         What::Shot => clips::shot(ui),
@@ -272,6 +315,7 @@ pub fn body(ui: &mut Ui, w: &What) {
 fn list(ui: &mut Ui, w: &What) {
     match w {
         What::Home => home::body(ui),
+        What::Lists => home::rows_of(ui, home::listed(ui.st)),
         What::Start => start::body(ui),
         What::Clips => clips::body(ui),
         What::Update => update::body(ui),
@@ -309,5 +353,27 @@ mod tests {
         assert_eq!(change(&key(&st, &What::Quick(Quick::Main)), &key(&st, &What::Quick(Quick::Wifi))), Change::Page);
         assert_eq!(change(&key(&st, &What::Welcome(0)), &key(&st, &What::Welcome(1))), Change::Page);
         assert_eq!(change(&home, &key(&st, &What::Settings(Page::General))), Change::Page);
+    }
+
+    #[test]
+    fn the_island_keeps_its_four_pages_apart() {
+        use crate::overlay::{grows_from, Panel};
+        use smooth_core::config::Island as I;
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        let mut st = State::new(Default::default(), look);
+        let sh = smooth_compose::Gfx::fonts().unwrap();
+        let ctx = Ctx { apps: 0, monitor: 0, w: 1920.0, h: 1080.0 };
+        let quick = Panel::new(What::Quick(Quick::Main), 0, Default::default());
+        assert_eq!((grows_from(&st, &quick), st.home_for(Tab::Notes)), (Some(I::Status), What::Home));
+        let below = size(&st, &sh, ctx, &What::Clips);
+        st.cfg.bar.island = true;
+        for w in [What::Home, What::Lists, What::Clips, What::Quick(Quick::Main)] {
+            assert!(deck(&st, &w), "{w:?}");
+            assert_eq!(grows_from(&st, &Panel::new(w, 0, Default::default())), Some(I::Pill));
+        }
+        assert_eq!(size(&st, &sh, ctx, &What::Clips).1, below.1 + STRIP);
+        assert_eq!(home::tab(&st, ctx), None, "the clipboard and the lists have pages of their own");
+        assert_eq!((st.home_for(Tab::Notes), st.home_for(Tab::Stash)), (What::Lists, What::Clips));
+        assert!(!deck(&st, &What::Quick(Quick::Tray)), "hidden tray icons stay by the tray");
     }
 }

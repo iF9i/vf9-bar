@@ -2034,7 +2034,7 @@ impl App {
             return;
         }
         // Next to a pinned panel it floats, even if it usually grows out of the bar.
-        let floats = panel_owner(&what).is_some() && grows_from(&self.st, &Panel::new(what.clone(), monitor, Rect::default())).is_none();
+        let floats = panel_owner(&self.st, &what).is_some() && grows_from(&self.st, &Panel::new(what.clone(), monitor, Rect::default())).is_none();
         let island = if floats && what == What::Start { Island::Apps } else { button_of(&self.st, &what) };
         let from = from.or_else(|| {
             let s = self.screen(monitor)?;
@@ -2142,7 +2142,7 @@ impl App {
                 }
             }
             What::Clips => self.open_clips(),
-            What::Home => {
+            What::Home | What::Lists => {
                 self.st.day = self.st.today();
                 self.st.whole_day = false;
                 self.st.now = util::local_now();

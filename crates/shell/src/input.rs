@@ -324,7 +324,7 @@ impl App {
     }
 
     fn over_preview(&self, slot: Slot) -> bool {
-        slot == Slot::Pop || matches!(slot, Slot::Bar(i) if self.panel().and_then(crate::overlay::panel_owner) == Some(i))
+        slot == Slot::Pop || matches!(slot, Slot::Bar(i) if self.panel().and_then(|w| crate::overlay::panel_owner(&self.st, w)) == Some(i))
     }
     /// Tooltips, and pictures of an app's windows when pointing at it.
     fn previews(&mut self, hit: Option<(isize, Slot, Option<Place>)>, spot: Option<(Act, Option<String>)>) {
@@ -1229,6 +1229,10 @@ impl App {
             Key::Clips => toggle(self, What::Clips, false),
             Key::Sound => toggle(self, What::Quick(Quick::Sound), false),
             Key::Quick => toggle(self, What::Quick(Quick::Main), false),
+            Key::Notifications if self.st.cfg.bar.floats_home() => {
+                self.st.show_tab(Tab::Notes);
+                toggle(self, What::Lists, false);
+            }
             Key::Notifications => {
                 let home = self.open_panels().find(|p| p.what == What::Home).and_then(|p| self.screen(p.monitor));
                 let covered = home.is_some_and(|s| crate::views::home::tab(&self.st, s.ctx) != Some(Tab::Notes));
@@ -1442,10 +1446,10 @@ impl App {
                 let (x, y) = self.screens[n].desktop_point(sx, sy);
                 let on_pill = matches!(self.screens[n].hit(&self.st, x, y), Some((Slot::Bar(Island::Pill), _)));
                 if on_pill && self.shown.panel.is_none() && self.st.cfg.home.stash {
-                    self.st.show_tab(Tab::Stash);
+                    let w = self.st.home_for(Tab::Stash);
                     self.st.day = self.st.today();
                     if let (m, Some(r)) = (self.screens[n].m.id, self.screens[n].island(Island::Pill)) {
-                        self.open_soft(What::Home, m, r);
+                        self.open_soft(w, m, r);
                     }
                 }
                 let under = self.takes(n, x, y);

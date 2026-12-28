@@ -64,7 +64,7 @@ pub struct Cargo {
 /// Which island a panel grows out of, if it does. While a pinned one has the place of an island, the others float beside it.
 pub fn grows_from(st: &State, p: &Panel) -> Option<Island> {
     let taken = || st.pinned.iter().any(|o| o.monitor == p.monitor && matches!(o.hold, Hold::Island(_)));
-    let owner = panel_owner(&p.what);
+    let owner = panel_owner(st, &p.what);
     let island = st.cfg.bar.floats_home();
     // Floating panels keep the icons still. The island has none, and Start stays with its button.
     let floats = st.cfg.bar.floating_panels && !(island && owner == Some(Island::Pill)) || island && p.what == What::Start;
@@ -76,9 +76,13 @@ pub fn grows_from(st: &State, p: &Panel) -> Option<Island> {
 }
 
 /// The island that normally expands, even when the panel is set to float.
-pub fn panel_owner(w: &What) -> Option<Island> {
+pub fn panel_owner(st: &State, w: &What) -> Option<Island> {
+    let island = st.cfg.bar.floats_home();
     match w {
-        What::Home | What::Start | What::Clips | What::Shot | What::Update => Some(Island::Pill),
+        // Hidden tray icons stay by the tray, the rest of the quick settings is a page of the island.
+        What::Quick(Quick::Tray) if island => None,
+        What::Quick(_) if island => Some(Island::Pill),
+        What::Home | What::Lists | What::Start | What::Clips | What::Shot | What::Update => Some(Island::Pill),
         What::Quick(_) => Some(Island::Status),
         _ => None,
     }
@@ -86,6 +90,8 @@ pub fn panel_owner(w: &What) -> Option<Island> {
 /// The island whose button opens a panel.
 pub fn button_of(st: &State, w: &What) -> Island {
     match w {
+        What::Quick(Quick::Tray) if st.cfg.bar.floats_home() => Island::Tray,
+        What::Quick(_) if st.cfg.bar.floats_home() => Island::Pill,
         What::Widget(i) | What::Joined(i) => st.cfg.bar.glass(*i),
         What::Weather | What::Quick(_) => Island::Status,
         What::Start if st.cfg.bar.floating_panels || st.cfg.bar.floats_home() => Island::Apps,
@@ -390,7 +396,7 @@ impl Overlay {
         // Whatever is full screen covers the pinned ones.
         let here: Vec<&Panel> = st.pinned.iter().filter(|p| p.monitor == self.m.id && !self.kept_off && !self.bare).collect();
         let anchor = |p: &Panel| if let Hold::Island(r) = p.hold { Some(r) } else { None };
-        let seated = here.iter().find_map(|p| Some((panel_owner(&p.what)?, st.pin_no(&p.what)?, anchor(p)?, *p)));
+        let seated = here.iter().find_map(|p| Some((panel_owner(st, &p.what)?, st.pin_no(&p.what)?, anchor(p)?, *p)));
         let room = grown.or_else(|| seated.map(|(i, _, _, p)| (i, views::size(st, &sh, self.ctx, &p.what))));
         let mut places = if self.bare { vec![] } else { layout::islands(st, &sh, &mut self.ctx, room) };
         // Adding a pin changes the width of the whole bar. Keep the switches under the pointer.
@@ -536,7 +542,7 @@ impl Overlay {
         let apps = places.iter().find(|i| i.0 == Island::Apps && st.cfg.bar.magnify).map(|i| i.1);
         let rect_of = |p: &Panel| {
             let s = views::size(st, &sh, cx.ctx, &p.what);
-            let floats = panel_owner(&p.what).is_some();
+            let floats = panel_owner(st, &p.what).is_some();
             let mut r = match &p.what {
                 w if in_the_middle(w) => layout::middle(cx.ctx, s),
                 What::Menu(_) => layout::at(st, cx.ctx, p.from.x, p.from.y, s),

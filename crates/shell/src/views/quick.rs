@@ -287,7 +287,8 @@ fn main(ui: &mut Ui, mut a: Rect) {
     toggle.role = Role::Toggle(st.mixer);
 
     let mut foot = a.cut_bottom(36.0);
-    let icons = tray(st);
+    // With an island the bar below already has them.
+    let icons = if st.cfg.bar.floats_home() { vec![] } else { tray(st) };
     let height = tray_height(icons.len());
     // There is one scroller. When space runs out, the tray follows the mixer in it.
     let fits = a.h >= 152.0 + height;

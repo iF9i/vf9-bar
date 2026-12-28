@@ -24,6 +24,8 @@ use std::time::{Duration, Instant};
 pub enum What {
     Island(Island),
     Home,
+    /// The to-dos and the notifications, on a page of their own in the island.
+    Lists,
     Start,
     /// What was copied, to choose from.
     Clips,
@@ -698,6 +700,15 @@ impl State {
         self.month = false;
         self.tab = tab;
     }
+    /// Where a shortcut to a tab goes: Home, or the island's page for it.
+    pub fn home_for(&mut self, tab: Tab) -> What {
+        self.show_tab(tab);
+        match tab {
+            _ if !self.cfg.bar.floats_home() => What::Home,
+            Tab::Stash => What::Clips,
+            _ => What::Lists,
+        }
+    }
     pub fn today(&self) -> Date {
         Date::of(self.now)
     }
@@ -792,7 +803,7 @@ impl State {
     /// A number for each kind of panel that can be pinned. The pages of one panel share it.
     pub fn pin_no(&self, w: &What) -> Option<u8> {
         Some(match w {
-            What::Home => 0,
+            What::Home | What::Lists => 0,
             What::Quick(_) => 1,
             What::Weather => 2,
             What::Widget(i) | What::Joined(i) if *i != Island::Apps => {

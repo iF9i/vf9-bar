@@ -280,6 +280,7 @@ Animations are off in Windows, so they are off here too. = Animacje są wyłącz
 Place on the screen = Miejsce na ekranie
 Bottom = Dół
 Top = Góra
+Control = Sterowanie
 Island on top = Wyspa u góry
 Open apps = Otwarte aplikacje
 On the bar of each screen = Na pasku każdego ekranu

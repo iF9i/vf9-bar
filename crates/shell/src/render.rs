@@ -120,6 +120,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             return Some(vec![]);
         }
         "home" => What::Home,
+        "lists" => What::Lists,
         "player-volume" => {
             st.music.volume.display = Some(39);
             What::Home

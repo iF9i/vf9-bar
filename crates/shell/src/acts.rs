@@ -59,7 +59,7 @@ impl App {
                 } else if self.is_open(&w, at.monitor) && !self.soft {
                     self.close(true)
                 } else {
-                    let from = (panel_owner(&w).is_some() && grows_from(&self.st, &Panel::new(w.clone(), at.monitor, at.from)).is_none()
+                    let from = (panel_owner(&self.st, &w).is_some() && grows_from(&self.st, &Panel::new(w.clone(), at.monitor, at.from)).is_none()
                         || matches!(w, What::Widget(smooth_core::config::Island::Apps)))
                     .then_some(at.from);
                     self.open(w, Some(at.monitor), from)
@@ -247,8 +247,8 @@ impl App {
             Act::NoteDismiss(id) => self.dismiss(id),
             Act::PcAlerts => {
                 self.st.toast = None;
-                self.st.show_tab(Tab::Notes);
-                self.open(What::Home, Some(at.monitor), None);
+                let w = self.st.home_for(Tab::Notes);
+                self.open(w, Some(at.monitor), None);
                 self.dirty |= topic::NOTES;
             }
             Act::PcDismiss(key) => {

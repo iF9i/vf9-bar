@@ -21,6 +21,13 @@ pub(super) fn whole_day(st: &State) -> bool {
 }
 
 fn tabs(st: &State) -> Vec<Tab> {
+    // The island gives the clipboard and the lists pages of their own.
+    if st.cfg.bar.floats_home() {
+        return vec![];
+    }
+    all_tabs(st)
+}
+fn all_tabs(st: &State) -> Vec<Tab> {
     let h = &st.cfg.home;
     // Alerts about the computer have no other place.
     let notes = h.notifications || st.pc.list().next().is_some();
@@ -73,15 +80,15 @@ fn notification_height(st: &State, alerts: f32) -> f32 {
 
 /// Two columns need something for each, and the room.
 fn wide(st: &State, ctx: Ctx) -> bool {
-    st.cfg.bar.floats_home() && ctx.w >= WIDE + 16.0 && tab(st, ctx).is_some() && (st.cfg.home.calendar || st.cfg.home.timer || player_head(st).is_some())
+    st.cfg.bar.floats_home() && ctx.w >= WIDE + 16.0 && st.cfg.home.calendar && (st.cfg.home.timer || player_head(st).is_some()) && !playlists::open(st) && !whole_day(st)
 }
 
 pub fn size(st: &State, sh: &Shared, ctx: Ctx) -> (f32, f32) {
     let agenda = if st.cfg.home.calendar { agenda_height(st) } else { 0.0 };
     if wide(st, ctx) {
-        let day = base_height(st) + agenda + if st.cfg.home.calendar { 0.0 } else { PAD };
-        let kept = PAD + 62.0 + TABS - GAP + PAD;
-        return (WIDE, day.max(kept).min(ctx.h - 24.0));
+        let left = player_head(st).map_or(0.0, |p| p + GAP) + if st.cfg.home.timer { 52.0 + GAP } else { 0.0 };
+        let day = 34.0 + 22.0 + weeks(st) as f32 * 40.0 + 8.0 + 8.0 + 40.0 + agenda;
+        return (WIDE, (PAD + 50.0 + 12.0 + left.max(day) + PAD).min(ctx.h - 24.0));
     }
     let extra = match tab(st, ctx) {
         Some(Tab::Notes) => TABS - LIST + notification_height(st, super::pc_alerts::height(st, sh, W - 2.0 * PAD)),
@@ -115,10 +122,10 @@ pub fn draw(ui: &mut Ui) {
     ui.text(&capital(weekday(st.today().weekday())), rect(head.x, head.y + 2.0, head.w, 26.0), ty::TITLE, 600, c.text);
     ui.text(&day_month(st.today()), rect(head.x, head.y + 28.0, head.w, 18.0), ty::SMALL, 400, c.dim);
 
-    let mut kept = None;
+    let mut side = None;
     if wide(st, ui.ctx) {
-        if let [day, side] = a.columns(2, GAP)[..] {
-            (a, kept) = (day, Some(side));
+        if let [one, two] = a.columns(2, GAP)[..] {
+            (a, side) = (one, Some(two));
         }
     }
     if let Some(p) = player_height(st, ui.p.area().h) {
@@ -141,45 +148,76 @@ pub fn draw(ui: &mut Ui) {
                 (if n > 0 { format!("{name}  {n}") } else { name.to_string() }, t == on, Act::Tab(t))
             })
             .collect();
-        // Beside the day in two columns, below it otherwise.
-        let beside = kept.is_some();
-        let at = kept.as_mut().unwrap_or(&mut a);
-        ui.segments(at.cut_top(36.0), &items);
-        at.cut_top(GAP);
+        ui.segments(a.cut_top(36.0), &items);
+        a.cut_top(GAP);
         // In week view the tabs stay reachable. Give the agenda room for at least one row.
-        let alerts = if on == Tab::Notes { super::pc_alerts::height(st, ui.p.shared(), at.w) } else { 0.0 };
+        let alerts = if on == Tab::Notes { super::pc_alerts::height(st, ui.p.shared(), a.w) } else { 0.0 };
         let height = if on == Tab::Notes { notification_height(st, alerts) } else { LIST };
         let room = ui.p.area().h - base_height(st) - (TABS - LIST);
-        let mut list = at.cut_top(match () {
-            _ if beside => at.h,
-            _ if h.calendar => (room - 40.0).clamp(84.0, height),
-            _ => height,
-        });
-        at.cut_top(10.0);
+        let mut list = a.cut_top(if h.calendar { (room - 40.0).clamp(84.0, height) } else { height });
+        a.cut_top(10.0);
         if on == Tab::Todo {
             ui.field(list.cut_bottom(36.0), Field::Todo, tr("Add a to-do"), Some(g::ADD), ty::BODY);
             list.cut_bottom(6.0);
         }
-        let rows = rows(st, on);
-        if rows == 0 && alerts == 0.0 {
-            match on {
-                Tab::Stash => ui.empty(list, g::STASH, tr("Nothing here yet"), tr("What you copy waits here for you")),
-                Tab::Todo => ui.empty(list, g::TODO, tr("All done"), tr("Write down what you must not forget")),
-                Tab::Notes if st.notes_denied => {
-                    ui.empty(rect(list.x, list.y, list.w, list.h - 40.0), g::BELL, tr("Windows is not sharing notifications"), tr("Allow access in Windows settings"));
-                    let b = rect(list.cx() - 80.0, list.bottom() - 44.0, 160.0, 32.0);
-                    ui.button(b, None, tr("Open settings"), Kind::Normal, Act::Url("ms-settings:privacy-notifications".into()));
-                }
-                Tab::Notes => ui.empty(list, g::BELL, tr("No notifications"), tr("Enjoy the quiet")),
-            }
-        } else {
-            let extra = if on == Tab::Todo || rows == 0 { 0.0 } else { 34.0 };
-            ui.out.body = Some((list, alerts + rows as f32 * row_height(on) + extra));
-        }
+        list_area(ui, list, on, alerts);
     }
     if h.calendar {
-        calendar(ui, a);
+        calendar(ui, side.unwrap_or(a));
     }
+}
+
+/// The rows of a list, or what to say when there are none.
+fn list_area(ui: &mut Ui, list: Rect, on: Tab, alerts: f32) {
+    let st = ui.st;
+    let rows = rows(st, on);
+    if rows == 0 && alerts == 0.0 {
+        match on {
+            Tab::Stash => ui.empty(list, g::STASH, tr("Nothing here yet"), tr("What you copy waits here for you")),
+            Tab::Todo => ui.empty(list, g::TODO, tr("All done"), tr("Write down what you must not forget")),
+            Tab::Notes if st.notes_denied => {
+                ui.empty(rect(list.x, list.y, list.w, list.h - 40.0), g::BELL, tr("Windows is not sharing notifications"), tr("Allow access in Windows settings"));
+                let b = rect(list.cx() - 80.0, list.bottom() - 44.0, 160.0, 32.0);
+                ui.button(b, None, tr("Open settings"), Kind::Normal, Act::Url("ms-settings:privacy-notifications".into()));
+            }
+            Tab::Notes => ui.empty(list, g::BELL, tr("No notifications"), tr("Enjoy the quiet")),
+        }
+    } else {
+        let extra = if on == Tab::Todo || rows == 0 { 0.0 } else { 34.0 };
+        ui.out.body = Some((list, alerts + rows as f32 * row_height(on) + extra));
+    }
+}
+
+/// Which of the two lists the island's page shows.
+pub fn listed(st: &State) -> Tab {
+    let t = all_tabs(st);
+    let want = if st.tab == Tab::Todo { Tab::Todo } else { Tab::Notes };
+    t.iter().copied().find(|x| *x == want).unwrap_or(Tab::Todo)
+}
+const PAGE_LIST: f32 = 320.0;
+pub fn lists_size(st: &State, sh: &Shared, ctx: Ctx) -> (f32, f32) {
+    let alerts = if listed(st) == Tab::Notes { super::pc_alerts::height(st, sh, W - 2.0 * PAD) } else { 0.0 };
+    (W, (PAD + 36.0 + GAP + PAGE_LIST.max(alerts) + PAD).min(ctx.h - 70.0))
+}
+pub fn lists_draw(ui: &mut Ui) {
+    let st = ui.st;
+    let on = listed(st);
+    let mut a = ui.p.area().inset(PAD, PAD);
+    let items: Vec<_> = all_tabs(st)
+        .into_iter()
+        .filter(|t| *t != Tab::Stash)
+        .map(|t| {
+            let (name, n) = match t {
+                Tab::Todo => (tr("To do"), st.todos.iter().filter(|t| !t.done).count()),
+                _ => (tr("Notifications"), st.unread()),
+            };
+            (if n > 0 { format!("{name}  {n}") } else { name.to_string() }, t == on, Act::Tab(t))
+        })
+        .collect();
+    ui.segments(a.cut_top(36.0), &items);
+    a.cut_top(GAP);
+    let alerts = if on == Tab::Notes { super::pc_alerts::height(st, ui.p.shared(), a.w) } else { 0.0 };
+    list_area(ui, a, on, alerts);
 }
 
 fn player_target(st: &State, source: &str) -> Option<Act> {
@@ -390,8 +428,8 @@ pub fn ago(utc: i64) -> String {
 }
 
 pub fn body(ui: &mut Ui) {
-    let (st, c) = (ui.st, ui.c);
-    let mut a = ui.p.area();
+    let st = ui.st;
+    let a = ui.p.area();
     if playlists::open(st) {
         return playlists::body(ui, a);
     }
@@ -399,6 +437,11 @@ pub fn body(ui: &mut Ui) {
         return agenda(ui, a, usize::MAX);
     }
     let Some(t) = tab(st, ui.ctx) else { return };
+    rows_of(ui, t);
+}
+pub fn rows_of(ui: &mut Ui, t: Tab) {
+    let (st, c) = (ui.st, ui.c);
+    let mut a = ui.p.area();
     let h = row_height(t);
     match t {
         Tab::Stash => {
@@ -666,6 +709,7 @@ mod tests {
         st.cfg.bar.island = true;
         let wide = size(&st, &sh, ctx);
         assert!(wide.0 > tall.0 && wide.1 < tall.1, "{wide:?} {tall:?}");
-        assert_eq!(size(&st, &sh, Ctx { w: 700.0, ..ctx }), tall, "no room to be wide");
+        let narrow = size(&st, &sh, Ctx { w: 700.0, ..ctx });
+        assert!(narrow.0 == tall.0 && narrow.1 > wide.1, "one column when there is no room to be wide: {narrow:?}");
     }
 }

@@ -297,7 +297,8 @@ fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
         f.add(36.0, |ui, r| {
             let q = r.center(36.0, 32.0);
             ui.center(&format!("+{}", pins.len() - visible), q, ty::SMALL, 600, ui.c.dim);
-            ui.spot(q, tr("In the background"), round::SMALL, Act::Open(What::Quick(Quick::Main)));
+            let hidden = if ui.st.cfg.bar.floats_home() { Quick::Tray } else { Quick::Main };
+            ui.spot(q, tr("In the background"), round::SMALL, Act::Open(What::Quick(hidden)));
         });
     }
     f.gap(5.0);
@@ -351,11 +352,9 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 chunk(f, tr("Keyboard language"), k.name.clone(), Act::Open(What::Menu(Menu::Keyboard)), &mut |f| f.text(&k.short, ty::SMALL, 600, c.text));
             }
             let now = format!("{}, {}", if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name }, percent(st.sound.volume));
-            chunk(f, tr("Quick settings"), now, Act::Toggle(What::Quick(Quick::Main)), &mut |f| {
-                // The island at the top says it, when there is one.
-                if !st.cfg.bar.floats_home() {
-                    listening(f, st);
-                }
+            // The island at the top has the quick settings, when there is one.
+            let quick = |f: &mut Flow| {
+                listening(f, st);
                 f.icon(net_glyph(st), 15.0, if st.net.online { c.text } else { c.dim });
                 f.gap(8.0);
                 f.icon(volume_glyph(st), 15.0, if st.sound.muted { c.dim } else { c.text });
@@ -365,7 +364,10 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     f.gap(3.0);
                     f.sized(&smooth_core::i18n::percent(b.percent), "88%", ty::SMALL, 400, c.dim);
                 }
-            });
+            };
+            if !st.cfg.bar.floats_home() {
+                chunk(f, tr("Quick settings"), now, Act::Toggle(What::Quick(Quick::Main)), &mut { quick });
+            }
             // Not read out every second.
             let now = smooth_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now));
             let (time, widest) = st.bar_clock();
@@ -814,6 +816,12 @@ fn island_tail(f: &mut Flow, st: &State) {
     }
     let (time, widest) = st.bar_clock();
     f.sized(&time, &widest, ty::BODY, 600, c.text);
+    if let Some(b) = st.battery.as_ref().filter(|_| idle) {
+        f.gap(12.0);
+        f.icon(battery_glyph(b), 17.0, if b.percent <= 10 && !b.plugged { c.bad } else { c.text });
+        f.gap(3.0);
+        f.sized(&smooth_core::i18n::percent(b.percent), "88%", ty::SMALL, 400, c.dim);
+    }
     if let Some(p) = st.praying.as_ref().filter(|_| idle) {
         let (i, left) = smooth_core::prayer::next(&p.times, p.tomorrow_fajr, minutes(st.now));
         let soon = left <= smooth_core::prayer::COUNTDOWN;

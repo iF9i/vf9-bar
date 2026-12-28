@@ -326,6 +326,8 @@ pub struct Painter<'a> {
     clips: Vec<Rect>,
     /// Everything is drawn as if seen in a mirror, except pictures and letters: for languages that are read from right to left.
     pub flip: bool,
+    /// Kept free above what `area` gives out, for a strip of tabs.
+    pub top: f32,
 }
 
 fn c(v: Color) -> D2D1_COLOR_F {
@@ -344,13 +346,13 @@ impl<'a> Painter<'a> {
             dc.SetTransform(&base);
             dc.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
         }
-        Self { dc, gfx, base, scale, size, seen: rect(0.0, 0.0, size.0, size.1), clips: vec![], flip: false }
+        Self { dc, gfx, base, scale, size, seen: rect(0.0, 0.0, size.0, size.1), clips: vec![], flip: false, top: 0.0 }
     }
     pub fn shared(&self) -> &'a Shared {
         &self.gfx.shared
     }
     pub fn area(&self) -> Rect {
-        rect(0.0, 0.0, self.size.0, self.size.1)
+        rect(0.0, self.top, self.size.0, self.size.1 - self.top)
     }
     /// Where something ends up on the screen.
     pub fn mirror(&self, a: Rect) -> Rect {
