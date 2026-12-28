@@ -915,9 +915,45 @@ auto_update = false
     }
 }
 
+impl Config {
+    /// "Do not disturb" switched by hand, which makes it yours and no mode's.
+    pub fn toggle_do_not_disturb(&mut self) {
+        self.alerts.do_not_disturb ^= true;
+        self.groups.quieted = false;
+    }
+    /// A mode opens. It switches off only the quiet a mode switched on.
+    pub fn mode_quiet(&mut self, quiet: bool) {
+        let ours = self.groups.quieted || !self.alerts.do_not_disturb;
+        if quiet {
+            self.alerts.do_not_disturb = true;
+        } else if self.groups.quieted {
+            self.alerts.do_not_disturb = false;
+        }
+        self.groups.quieted = quiet && ours;
+    }
+}
+
 #[cfg(test)]
 mod groups {
     use super::*;
+    #[test]
+    fn a_mode_never_switches_off_the_quiet_you_switched_on() {
+        let mut c = Config::default();
+        c.toggle_do_not_disturb();
+        c.mode_quiet(true);
+        c.mode_quiet(false);
+        assert!(c.alerts.do_not_disturb);
+        let mut c = Config::default();
+        c.mode_quiet(true);
+        c.mode_quiet(true);
+        c.mode_quiet(false);
+        assert!(!c.alerts.do_not_disturb);
+        c.mode_quiet(true);
+        c.toggle_do_not_disturb();
+        c.toggle_do_not_disturb();
+        c.mode_quiet(false);
+        assert!(c.alerts.do_not_disturb);
+    }
     #[test]
     fn a_group_opens_only_what_is_not_open() {
         let g = Group { name: "Work".into(), apps: vec!["a".into(), "b".into()], ..Default::default() };

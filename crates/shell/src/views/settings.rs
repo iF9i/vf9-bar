@@ -565,7 +565,7 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Alerts => {
             l.section(tr("Notifications"));
-            l.toggle(tr("Do not disturb"), tr("New ones wait quietly in the home panel"), cfg.alerts.do_not_disturb, |c| c.alerts.do_not_disturb ^= true);
+            l.toggle(tr("Do not disturb"), tr("New ones wait quietly in the home panel"), cfg.alerts.do_not_disturb, |c| c.toggle_do_not_disturb());
             l.toggle(tr("Show in the pill"), "", cfg.alerts.in_pill, |c| c.alerts.in_pill ^= true);
             if cfg.alerts.in_pill || cfg.alerts.shots {
                 l.pick(tr("For how long"), "", picks!(cfg.alerts.seconds, alerts.seconds; &span(4) => 4, &span(6) => 6, &span(10) => 10, &span(20) => 20));

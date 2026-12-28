@@ -546,9 +546,7 @@ impl App {
         let open: Vec<String> = self.st.tasks.iter().filter(|t| !t.windows.is_empty()).map(|t| t.id.clone()).collect();
         let missing = g.missing(&open);
         self.close(false);
-        if g.quiet || self.st.cfg.groups.quieted {
-            self.set(|c| (c.alerts.do_not_disturb, c.groups.quieted) = (g.quiet, g.quiet));
-        }
+        self.set(|c| c.mode_quiet(g.quiet));
         if !g.wallpaper.is_empty() {
             let path = g.wallpaper.clone();
             util::thread("set wallpaper", move || {

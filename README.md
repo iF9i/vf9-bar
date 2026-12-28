@@ -29,6 +29,11 @@ VF9 Bar **نسخة معدّلة** من [Smooth](https://github.com/fursonek/smoo
 
 ## وش عدّلنا (2026-12-28)
 
+**في 1.6.1 (إصلاحات)**
+- فتح وضع ما عاد يطفي «عدم الإزعاج» إذا أنت اللي شغّلته.
+- إذا شغّلت المقطع بنفسك وقت هدوء الصلاة ثم وقفته، ما عاد يشتغل لحاله بعدين.
+- إطفاء خيار هدوء الصلاة ينهي الهدوء على طول.
+
 **في 1.6.0**
 - دمجنا جديد المصدر (من أصحابه): شحن الأجهزة اللاسلكية، تثبيت اللوحات، دمج أجزاء الشريط، البحث في الإعدادات، تنبيهات الجهاز، حرارة الأقراص، قوائم Spotify، والمتبقي من اشتراكات أدوات الذكاء الاصطناعي.
 - التحديث التلقائي من إصدارات هذا المستودع فقط: يفحص مرة باليوم، ويثبّت بضغطة، ويتأكد من بصمة الملف.
@@ -73,6 +78,9 @@ Weather and town search by [Open-Meteo](https://open-meteo.com/) (CC BY 4.0). Li
 Changed on 2026-12-28: added Umm al-Qura prayer times, app groups, a town step in the welcome screen and a custom accent
 colour; the pill now stays in the middle of the screen; new name, logo and program identity; fonts renamed; upstream's changelog, pictures and release workflows removed.
 In 1.3.1: sandboxed programs can no longer put made-up icons or notifications on the bar.
+
+In 1.6.1: opening a mode no longer switches off a "do not disturb" you turned on yourself; music you play and pause during
+the prayer quiet is not resumed afterwards; turning the prayer quiet off ends it at once.
 
 In 1.6.0: merged upstream updates (their authors' work); updates now come only from this repository's releases (a daily
 check, one click to install, the file's SHA-256 is verified); ready modes for work, games and study; an option to pause

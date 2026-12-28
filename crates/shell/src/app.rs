@@ -1195,6 +1195,9 @@ impl App {
                 });
                 let changed = st.track.as_ref().map(|t| &t.app) != t.as_ref().map(|t| &t.app);
                 st.track = t;
+                if let Some((until, paused)) = &mut self.hush {
+                    *paused &= smooth_core::prayer::still_ours(*until, util::local_now(), st.track.as_ref().is_some_and(|t| t.playing));
+                }
                 if changed {
                     self.reset_player();
                 }
@@ -2675,6 +2678,11 @@ impl App {
 
     fn end_hush(&mut self) {
         let Some((until, paused)) = self.hush else { return };
+        // Switched off while quiet: the bar speaks again, and what was paused stays paused.
+        if !(self.st.cfg.prayer.on && self.st.cfg.prayer.hush) {
+            self.hush = None;
+            return;
+        }
         let Some(resume) = smooth_core::prayer::hush_over(until, self.st.now) else { return };
         self.hush = None;
         if paused && resume {

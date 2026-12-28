@@ -51,6 +51,12 @@ pub fn hush_over(until: i64, now: i64) -> Option<bool> {
     (now >= until).then_some(now < until + 5 * 60)
 }
 
+/// Whether what was paused is still ours to play again. Not once something plays during the quiet: the first seconds are
+/// left for the pause to arrive.
+pub fn still_ours(until: i64, now: i64, playing: bool) -> bool {
+    !playing || until - now > HUSH - 5
+}
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Due {
     Now(usize),
@@ -65,6 +71,14 @@ pub fn due(today: &Times, now: i64, remind: bool) -> Option<Due> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn what_you_play_yourself_during_the_quiet_is_yours() {
+        let until = 10_000;
+        let start = until - super::HUSH;
+        assert!(super::still_ours(until, start + 1, true));
+        assert!(super::still_ours(until, start + 60, false));
+        assert!(!super::still_ours(until, start + 60, true));
+    }
     #[test]
     fn the_quiet_ends_and_only_a_recent_one_plays_again() {
         assert_eq!(super::hush_over(1000, 999), None);
