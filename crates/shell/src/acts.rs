@@ -7,7 +7,7 @@ use crate::surface::{Poke, STEP};
 use crate::views::topic;
 use smooth_core::config::{Group, Island};
 use smooth_core::edit::TextBox;
-use smooth_core::i18n::tr;
+use smooth_core::i18n::{self, tr};
 use smooth_core::removal::Remove;
 use smooth_core::stash::StashKind;
 use smooth_core::store::{OwnEvent, Todo};
@@ -72,7 +72,8 @@ impl App {
             Act::Windows(id) => self.open(What::Windows(id), Some(at.monitor), Some(at.from)),
             Act::Launch(id) => self.launch(id, false),
             Act::OpenGroup(n) => self.open_group(n),
-            Act::SaveMode(m) => self.save_group(tr(m.name()).into(), m != Mode::Work),
+            Act::SaveMode(m) => self.save_group(m),
+            Act::ModeWallpaper(n) => self.mode_wallpaper(n),
             Act::Admin(id) => self.launch(id, true),
             Act::NewWindow(id) => self.launch(id, false),
             Act::Pin(id) => {
@@ -572,21 +573,31 @@ impl App {
             }
         });
     }
-    /// Keep what is open now as a group, under this name.
-    fn save_group(&mut self, name: String, quiet: bool) {
+    /// Give a mode the wallpaper there is now, or take away the one it has.
+    fn mode_wallpaper(&mut self, n: usize) {
+        let Some(g) = self.st.cfg.groups.list.get(n) else { return };
+        let file = match wallpaper::current(0, 0) {
+            _ if !g.wallpaper.is_empty() => String::new(),
+            wallpaper::Picture::File(f) if !f.is_empty() => f,
+            _ => return self.say(tr("Your background is a plain colour"), tr("Choose a picture as the background first")),
+        };
+        self.set(|c| c.groups.list[n].wallpaper = file);
+    }
+    /// Keep what is open now as one of the ready modes.
+    fn save_group(&mut self, mode: Mode) {
         let apps: Vec<String> = self.st.tasks.iter().filter(|t| !t.windows.is_empty()).map(|t| t.id.clone()).collect();
         if apps.is_empty() {
             return self.say(tr("Open the programs first"), "");
         }
-        let had = self.st.cfg.groups.list.iter().any(|g| g.name == name);
-        if !had && self.st.cfg.groups.list.len() >= Group::MOST {
+        let had = self.st.cfg.groups.list.iter().position(|g| i18n::means(&g.name, mode.name()));
+        if had.is_none() && self.st.cfg.groups.list.len() >= Group::MOST {
             return self.say(tr("Six groups at most. Remove one first."), "");
         }
         self.set(|c| {
             // Saved again under its name, it takes the new programs and keeps the rest.
-            match c.groups.list.iter_mut().find(|g| g.name == name) {
+            match had.and_then(|n| c.groups.list.get_mut(n)) {
                 Some(g) => g.apps = apps,
-                None => c.groups.list.push(Group { name, apps, quiet, ..Default::default() }),
+                None => c.groups.list.push(Group { name: tr(mode.name()).into(), apps, quiet: mode != Mode::Work, ..Default::default() }),
             }
             if !c.bar.order.contains(&Island::Groups) {
                 let at = c.bar.order.iter().position(|i| *i == Island::Apps).map_or(c.bar.order.len(), |i| i + 1);

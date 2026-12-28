@@ -188,6 +188,7 @@ pub enum Act {
     OpenGroup(usize),
     /// Keep what is open now as one of the ready modes.
     SaveMode(Mode),
+    ModeWallpaper(usize),
     Admin(String),
     NewWindow(String),
     Pin(String),

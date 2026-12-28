@@ -475,14 +475,7 @@ fn rows(l: &mut List, p: Page) {
                 })));
                 let has = !g.wallpaper.is_empty();
                 let label = if has { tr("Leave it as it is") } else { tr("Use the current one") };
-                l.button(tr("Wallpaper of this mode"), "", label, Act::Set(Change::new(move |c| {
-                    if let Some(g) = c.groups.list.get_mut(n) {
-                        g.wallpaper = match smooth_platform::wallpaper::current(0, 0) {
-                            smooth_platform::wallpaper::Picture::File(f) if !has => f,
-                            _ => String::new(),
-                        };
-                    }
-                })));
+                l.button(tr("Wallpaper of this mode"), "", label, Act::ModeWallpaper(n));
             }
             l.section(tr("Islands"));
             // Windows keeps them together with the main taskbar.

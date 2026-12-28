@@ -340,6 +340,10 @@ pub fn tr(en: &'static str) -> &'static str {
 pub fn source(text: &str) -> Option<&'static str> {
     current().texts().one.iter().find(|(_, t)| **t == text).map(|(en, _)| *en)
 }
+/// Whether `text` is `en` as one of the languages says it: what was saved under a name keeps it when the language changes.
+pub fn means(text: &str, en: &str) -> bool {
+    text == en || LOCALES.iter().skip(1).any(|l| l.texts().one.get(en).is_some_and(|t| *t == text))
+}
 /// Whether every language other than English has this text.
 pub fn known(en: &str) -> bool {
     LOCALES.iter().skip(1).all(|l| l.texts().one.contains_key(en))
@@ -475,6 +479,11 @@ mod tests {
 
         set_language("klingon");
         assert_eq!(language_code(), "en");
+    }
+    #[test]
+    fn a_name_is_the_same_in_every_language() {
+        assert!(means("Work", "Work") && means("العمل", "Work") && means("Praca", "Work"));
+        assert!(!means("اللعب", "Work") && !means("Mine", "Work"));
     }
     #[test]
     fn the_system_language_and_the_choice() {
