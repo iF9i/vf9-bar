@@ -584,7 +584,6 @@ impl App {
         if !had && self.st.cfg.groups.list.len() >= Group::MOST {
             return self.say(tr("Six groups at most. Remove one first."), "");
         }
-        let name = if name.is_empty() { tr("Group {}").replace("{}", &(self.st.cfg.groups.list.len() + 1).to_string()) } else { name };
         self.set(|c| {
             // Saved again under its name, it takes the new programs and keeps the rest.
             match c.groups.list.iter_mut().find(|g| g.name == name) {
@@ -712,11 +711,6 @@ impl App {
                     self.set_field(None);
                     self.set(|c| c.weather.town = Some(t));
                 }
-            }
-            Field::Group => {
-                clear(self);
-                self.set_field(None);
-                self.save_group(text, false);
             }
             Field::Accent => {
                 let hex = if text.starts_with('#') { text.to_string() } else { format!("#{text}") };

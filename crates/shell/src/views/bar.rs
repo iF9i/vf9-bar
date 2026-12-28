@@ -135,7 +135,6 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
             }
             Pill::Shot => (tr("Screenshot").into(), Act::Open(What::Shot)),
             Pill::Media => (st.track.as_ref().map(|t| format!("{} – {}", t.title, t.artist))?, Act::Toggle(What::Home)),
-            Pill::Prayer(..) => (tr("Prayer times").into(), Act::Toggle(What::Prayer)),
             _ => (tr("Home").to_string(), Act::Toggle(What::Home)),
         }),
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
@@ -761,17 +760,6 @@ fn pill(f: &mut Flow, st: &State) {
             f.gap(12.0);
             f.sized(&percent(v), "100%", ty::BODY, 600, c.text);
             f.gap(16.0);
-        }
-        Pill::Prayer(i, min) => {
-            f.gap(10.0);
-            f.add(28.0, |ui, r| {
-                ui.p.ring(r.cx(), r.cy(), 12.0, 3.0, min as f32 / crate::state::PRAYER_RING as f32, c.accent, c.track);
-            });
-            f.gap(10.0);
-            f.text(prayer_name(i), ty::BODY, 600, c.text);
-            f.gap(8.0);
-            f.text(&if min > 0 { tr("in {}").replace("{}", &span(min * 60)) } else { tr("now").to_string() }, ty::SMALL, 400, c.dim);
-            f.gap(18.0);
         }
         Pill::Next(start, title) => {
             let min = (start - st.now + 59) / 60;

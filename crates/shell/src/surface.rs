@@ -354,7 +354,8 @@ impl Page {
                     let mut b = Body::new(cx, &self.root, area, total)?;
                     let opening = swap || was.as_ref().is_none_or(|old| old.limit() == 0.0);
                     if swap {
-                        fade(&b.clip, Some(0.0), 1.0, cx.motion.content_in(), Duration::ZERO)?;
+                        // Only once the old list is gone, or their words lie on top of each other.
+                        fade(&b.clip, Some(0.0), 1.0, cx.motion.content_in(), cx.motion.content_out())?;
                         if let Some(old) = was {
                             self.retire(cx, old)?;
                         }
@@ -876,7 +877,7 @@ impl Surface {
             if !into.is_zero() {
                 let (ax, ay) = self.glass.anchor();
                 for v in [&next.root, &next.above] {
-                    fade(v, Some(0.0), 1.0, into, out.mul_f32(0.5))?;
+                    fade(v, Some(0.0), 1.0, into, out)?;
                     // It opens up together with the glass.
                     v.SetCenterPoint(Vector3 { X: next.size.w * ax, Y: next.size.h * ay, Z: 0.0 })?;
                     zoom(v, Some(0.95), 1.0, into * 3)?;

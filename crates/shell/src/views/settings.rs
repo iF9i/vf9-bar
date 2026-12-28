@@ -375,7 +375,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::ScreenTime => tr("Screen time"),
         Island::Wallpaper => tr("Wallpaper"),
         Island::ShowDesktop => tr("Show desktop"),
-        Island::Groups => tr("Groups"),
+        Island::Groups => tr("Modes"),
         Island::Ai => tr("AI usage"),
         Island::Batteries => tr("Batteries"),
     }
@@ -484,7 +484,6 @@ fn rows(l: &mut List, p: Page) {
                     }
                 })));
             }
-            l.field(tr("Keep what is open now"), tr("Open your programs, type a name, press Enter"), Field::Group, tr("Work, games…"));
             l.section(tr("Islands"));
             // Windows keeps them together with the main taskbar.
             if cfg.bar.screens != Screens::Others {
@@ -708,10 +707,7 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("What goes online"));
             l.note(tr("Online: a daily version check (GitHub), and only what you switch on: weather, calendars, AI usage and playlist covers. Web searches open in your browser."));
             l.button(tr("Your data"), "", tr("Open folder"), Act::Url(smooth_platform::util::data_dir().to_string_lossy().into_owned()));
-            l.note(tr("No account, no tracking. Notes, clipboard and screen time stay in one folder on this PC."));
             l.note(tr("The clipboard list is encrypted. Copied pictures are not."));
-            l.section(tr("What goes online"));
-            l.note(tr("New versions (GitHub), playlist covers (Spotify), and weather and calendars if you add them."));
             l.note(tr("AI usage is read by each service's own tool. VF9 Bar never sees your sign-in."));
         }
         Page::About => {
