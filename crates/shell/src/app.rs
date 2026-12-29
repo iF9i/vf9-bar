@@ -635,6 +635,10 @@ impl App {
     pub fn bar_seen(&self) -> bool {
         self.visible && self.screens.iter().any(|s| s.side == Side::Here)
     }
+    /// The island can be out while the rest of the bar is away.
+    fn island_seen(&self) -> bool {
+        self.visible && self.st.cfg.bar.floats_home() && self.screens.iter().any(|s| s.shows(Island::Pill))
+    }
     /// A narrow screen can leave a whole glass out of the row.
     pub fn on_bar(&self, i: Island) -> bool {
         let glass = self.st.cfg.bar.glass(i);
@@ -680,7 +684,7 @@ impl App {
         if std::mem::replace(&mut self.mixing, mixing) != mixing {
             let _ = self.to.audio.send(audio::Cmd::Watch(mixing));
         }
-        if self.st.cfg.general.seconds && bar {
+        if self.st.cfg.general.seconds && (bar || self.island_seen()) {
             // Just after each full second, so none is left out.
             let past = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.subsec_millis() as u64);
             self.after(Tick::Clock, 1010 - past);
@@ -704,7 +708,7 @@ impl App {
             self.cancel(Tick::Pill);
             self.at(Tick::Pill, t);
         }
-        let dance = self.bar_seen() && playing && !self.motion.reduced && self.screens.iter().any(|s| s.has_wave());
+        let dance = (self.bar_seen() || self.island_seen()) && playing && !self.motion.reduced && self.screens.iter().any(|s| s.has_wave());
         let player = self.st.track.as_ref().filter(|_| dance).map(|t| t.app.clone());
         if player != self.listening {
             self.listening = player.clone();
@@ -1848,7 +1852,7 @@ impl App {
         }
         if let Some(m) = self.revealed {
             // Shown by the pointer at the edge; hidden again once the pointer is elsewhere.
-            let near = !covered.contains(&m) && self.screens.iter().any(|s| s.m.id == m && self.near(s));
+            let near = !covered.contains(&m) && self.screens.iter().any(|s| s.m.id == m && (self.near(s) || self.on_island(s)));
             let busy = self.shown.panel.is_some() || self.shown.menu.is_some() || !matches!(self.grab, crate::input::Grab::None) || self.in_tray_menu();
             if !near && !busy {
                 self.revealed = None;
@@ -1980,6 +1984,12 @@ impl App {
     }
     fn near(&self, s: &Overlay) -> bool {
         self.depth(s).is_some_and(|d| (d as f32) < 80.0 * s.scale)
+    }
+    /// The island is far from the edge the bar is at. A bar that was called back stays while the pointer is on it.
+    fn on_island(&self, s: &Overlay) -> bool {
+        let (x, y) = self.pointer();
+        let (x, y) = s.desktop_point(x, y);
+        self.st.cfg.bar.floats_home() && s.island(Island::Pill).is_some_and(|r| r.inset(-40.0, -40.0).contains(x, y))
     }
 
     fn power(&mut self) -> bool {
