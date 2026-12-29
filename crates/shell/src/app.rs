@@ -2,7 +2,7 @@
 //! what the change touched. Between events it sleeps.
 use crate::icons::FACE;
 use crate::jobs::{self, Link, Loader, Msg};
-use crate::overlay::{button_of, grows_from, in_the_middle, panel_owner, Hold, Overlay, Panel, Scene, Shown, Side, Slot};
+use crate::overlay::{button_of, grows_from, in_the_middle, island_on, panel_owner, Hold, Isle, Overlay, Panel, Scene, Shown, Side, Slot};
 use crate::state::*;
 use crate::surface::{Place, Poke, LEAP};
 use crate::update::Answer;
@@ -49,6 +49,8 @@ pub enum Tick {
     Look,
     Cover,
     Tip,
+    /// The pointer rests where an island that stepped aside was.
+    Peek,
     /// The pointer left a preview.
     Unhover,
     /// The seconds on the bar.
@@ -242,6 +244,10 @@ pub struct App {
     tapping: bool,
     /// The screen where the pointer called the bar back.
     pub revealed: Option<isize>,
+    /// The screen whose tucked island the pointer called back.
+    peeked: Option<isize>,
+    /// Screens whose front window is maximised.
+    maxed: Vec<isize>,
     pub game: bool,
     pub popup: Option<crate::popup::Popup>,
     visible: bool,
@@ -381,6 +387,8 @@ impl App {
             tapped: None,
             tapping: false,
             revealed: None,
+            peeked: None,
+            maxed: vec![],
             game: false,
             popup: None,
             visible: true,
@@ -794,6 +802,13 @@ impl App {
             }
             Tick::Cover => taskbar::cover_again(),
             Tick::Tip => self.show_tip(),
+            Tick::Peek => {
+                let at = self.pointer();
+                if let Some(s) = self.screens.iter().find(|s| s.at_top(at) && !self.covered.contains(&s.m.id)) {
+                    self.peeked = Some(s.m.id);
+                    self.aside();
+                }
+            }
             Tick::Unhover => {
                 if self.soft {
                     self.close(false);
@@ -1788,6 +1803,7 @@ impl App {
         let front = if self.game && self.panel().is_some() && self.before != 0 && self.screens.iter().any(|s| s.input == foreground) { self.before } else { foreground };
         let mut covered: Vec<isize> = vec![];
         self.reached.clear();
+        self.maxed.clear();
         let under = self.screens.iter().map(|s| s.m.id).zip(self.screens.iter().map(|s| s.area(&self.st))).find(|(id, area)| wins::reaches(front, *id, *area));
         let under = under.filter(|_| self.st.wins.iter().any(|w| w.hwnd == front)).and_then(|(id, _)| wins::seen(front).map(|q| (id, (q.0, q.2))));
         if under.map(|u| u.0) != self.under.map(|u| u.0) {
@@ -1804,6 +1820,9 @@ impl App {
             }
             // What is in front on that screen decides, not only what has the keyboard.
             let top = self.st.wins.iter().find(|w| w.monitor == s.m.id && !w.minimized).map(|w| w.hwnd);
+            if top.is_some_and(wins::maximized) {
+                self.maxed.push(s.m.id);
+            }
             if [Some(front), top].into_iter().flatten().any(|h| wins::fullscreen(h) == Some(s.m.id)) {
                 covered.push(s.m.id);
             }
@@ -1879,23 +1898,52 @@ impl App {
             let menu = self.shown.menu.as_ref().is_some_and(|p| p.monitor == id);
             // A screenshot preview can float above the pill while the other islands stay hidden.
             let shot = panel.is_some() && self.panel() == Some(&What::Shot);
+            // What the island itself opened keeps it, and does not call the rest of the bar back.
+            let own = self.st.cfg.bar.floats_home() && self.shown.panel.as_ref().is_some_and(|p| p.monitor == id && grows_from(&self.st, p) == Some(Island::Pill));
             let pinned = !full && self.st.pinned.iter().any(|p| p.monitor == id);
             // Nor does the pill, while it is pointed at.
             let pointed = s.side == Side::Pill && matches!(self.hover, Some((w, Slot::Bar(Island::Pill), _)) if w == s.input);
+            let news = pointed || shot || self.news(full);
+            let revealed = self.revealed == Some(id);
+            let island = self.st.cfg.bar.floats_home()
+                && island_on(Isle {
+                    news,
+                    open: own,
+                    peeked: self.peeked == Some(id),
+                    full,
+                    away,
+                    revealed,
+                    stays: self.st.cfg.bar.island_stays,
+                    maximised: self.maxed.contains(&id),
+                    tuck: self.st.cfg.bar.island_tuck,
+                });
             let side = Side::of(Scene {
                 away,
-                revealed: self.revealed == Some(id),
-                used: panel == Some(false) && !shot || panel.is_none() && menu,
+                revealed,
+                used: panel == Some(false) && !shot && !own || panel.is_none() && menu,
                 middle: panel == Some(true) || pinned || cargo || self.shown.picker.as_ref().is_some_and(|p| p.monitor == id),
-                news: pointed || shot || self.news(full),
+                news: news || island,
             });
-            if s.side != side {
+            let tucked = self.st.cfg.bar.floats_home() && !island;
+            if (s.side, s.tucked) != (side, tucked) {
                 let from = self.along(&self.screens[n]);
-                self.screens[n].step_aside(&self.st, self.motion, side, from);
+                self.screens[n].step_aside(&self.st, self.motion, side, tucked, from);
                 self.dirty |= topic::CLOCK;
             }
             if pointed {
                 self.after(Tick::Look, 400);
+            }
+            if self.peeked == Some(id) {
+                // Called back for as long as the pointer stays with it.
+                let s = &self.screens[n];
+                let (x, y) = self.pointer();
+                let (x, y) = s.desktop_point(x, y);
+                if s.island(Island::Pill).is_some_and(|r| r.inset(-24.0, -24.0).contains(x, y)) {
+                    self.after(Tick::Look, 400);
+                } else {
+                    self.peeked = None;
+                    self.after(Tick::Look, 60);
+                }
             }
         }
         // What pinned panels show has not been looked at in the meantime.
@@ -1931,13 +1979,7 @@ impl App {
         self.depth(s).is_some_and(|d| (d as f32) <= (6.0 * s.scale).max(4.0))
     }
     fn near(&self, s: &Overlay) -> bool {
-        // The island at the top is far from the edge the bar is at.
-        let on_island = || {
-            let (x, y) = self.pointer();
-            let (x, y) = s.desktop_point(x, y);
-            self.st.cfg.bar.floats_home() && s.island(Island::Pill).is_some_and(|r| r.inset(-40.0, -40.0).contains(x, y))
-        };
-        self.depth(s).is_some_and(|d| (d as f32) < 80.0 * s.scale) || on_island()
+        self.depth(s).is_some_and(|d| (d as f32) < 80.0 * s.scale)
     }
 
     fn power(&mut self) -> bool {

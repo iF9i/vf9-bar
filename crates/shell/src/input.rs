@@ -126,6 +126,10 @@ impl App {
     fn at_the_edge(&mut self, n: usize) {
         // What is full screen has the edge to itself: a video has buttons there, and in a game the
         // pointer goes anywhere without being seen.
+        if self.screens[n].at_top(self.last) && !self.waiting(Tick::Peek) && !self.covered.contains(&self.screens[n].m.id) {
+            // An island that stepped aside comes back when the pointer rests at its place on the top edge.
+            self.after(Tick::Peek, 200);
+        }
         if self.screens[n].side == Side::Here || self.waiting(Tick::Reveal) || self.covered.contains(&self.screens[n].m.id) {
             return;
         }
@@ -344,8 +348,8 @@ impl App {
             }
             return;
         }
-        // The island opens by pointing at it.
-        if self.st.cfg.bar.floats_home() && self.shown.panel.is_none() && matches!(hit, Some((_, Slot::Bar(Island::Pill), _))) && spot.is_some() {
+        // The island opens by pointing at it, unless a click was asked for.
+        if self.st.cfg.bar.floats_home() && !self.st.cfg.bar.island_click && self.shown.panel.is_none() && matches!(hit, Some((_, Slot::Bar(Island::Pill), _))) && spot.is_some() {
             return self.after(Tick::Tip, 180);
         }
         if self.soft {
@@ -385,7 +389,7 @@ impl App {
         }
         let Some((s, r)) = self.screens[n].spot(slot, place).map(|(s, r)| (s.clone(), r)) else { return };
         let mon = self.screens[n].m.id;
-        if self.st.cfg.bar.floats_home() && self.shown.panel.is_none() && slot == Slot::Bar(Island::Pill) {
+        if self.st.cfg.bar.floats_home() && !self.st.cfg.bar.island_click && self.shown.panel.is_none() && slot == Slot::Bar(Island::Pill) {
             let from = self.screens[n].island(Island::Pill).unwrap_or(r);
             self.open_soft(What::Home, mon, from);
             return self.prepare(&What::Home);

@@ -460,6 +460,18 @@ fn rows(l: &mut List, p: Page) {
             }
             l.toggle(tr("Dim over windows"), tr("See-through over your window. Clicks pass, a double click brings it back"), cfg.bar.dim, |c| c.bar.dim ^= true);
             l.toggle(tr("Floating panels"), tr("Open panels without moving the icons on the bar"), cfg.bar.floating_panels, |c| c.bar.floating_panels ^= true);
+            if cfg.bar.floats_home() {
+                l.section(tr("Island"));
+                l.pick(tr("Shape"), "", picks!(cfg.bar.island_floating, bar.island_floating; tr("Attached to the edge") => false, tr("Floating") => true));
+                l.pick(tr("Open it"), "", picks!(cfg.bar.island_click, bar.island_click; tr("By pointing") => false, tr("With a click") => true));
+                if cfg.bar.hide != Hide::Never {
+                    l.toggle(tr("Island stays"), tr("While the bar is hidden"), cfg.bar.island_stays, |c| c.bar.island_stays ^= true);
+                }
+                l.toggle(tr("Make way for maximised windows"), tr("Rest the pointer at the top edge to bring it back"), cfg.bar.island_tuck, |c| c.bar.island_tuck ^= true);
+                l.toggle(tr("Date on the island"), "", cfg.bar.island_date, |c| c.bar.island_date ^= true);
+                l.toggle(tr("Battery on the island"), "", cfg.bar.island_battery, |c| c.bar.island_battery ^= true);
+                l.toggle(tr("Next prayer on the island"), "", cfg.bar.island_prayer, |c| c.bar.island_prayer ^= true);
+            }
             l.section(tr("Modes"));
             l.note(tr("A mode opens its programs in one click. Open them, then press its button."));
             let ready = [Mode::Work, Mode::Games, Mode::Study].map(|m| (tr(m.name()), Act::SaveMode(m)));

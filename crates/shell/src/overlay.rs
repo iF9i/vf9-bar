@@ -119,6 +119,32 @@ pub enum Side {
     Gone,
 }
 
+fn shows(side: Side, tucked: bool, i: Island) -> bool {
+    side.shows(i) && !(tucked && i == Island::Pill)
+}
+
+/// What decides whether the island is there. It has its own say, apart from the rest of the bar.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Isle {
+    /// It has something to say.
+    pub news: bool,
+    /// Its panel is open.
+    pub open: bool,
+    /// The pointer called it back.
+    pub peeked: bool,
+    pub full: bool,
+    /// The bar is not wanted right now, and whether the pointer called that back.
+    pub away: bool,
+    pub revealed: bool,
+    pub stays: bool,
+    /// The window in front fills the screen's work area, and whether to make way for that.
+    pub maximised: bool,
+    pub tuck: bool,
+}
+pub fn island_on(i: Isle) -> bool {
+    i.news || i.open || i.peeked || !(i.full || i.away && !i.revealed && !i.stays || i.maximised && i.tuck)
+}
+
 /// What decides about that.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Scene {
@@ -222,6 +248,8 @@ pub struct Overlay {
     held: Option<Held>,
     region: Vec<(i32, i32, i32, i32, i32)>,
     pub side: Side,
+    /// The island has stepped aside, whatever the rest of the bar does.
+    pub tucked: bool,
     /// The pill is out without the others, so it takes the middle of the screen.
     alone: bool,
     /// What was out of sight goes to its new place unseen.
@@ -300,6 +328,7 @@ impl Overlay {
             held: None,
             region: vec![],
             side: Side::Here,
+            tucked: false,
             alone: false,
             unseen: false,
             kept_off: false,
@@ -467,7 +496,7 @@ impl Overlay {
                     let s = Surface::new(&cx, &self.style, size, &what, *r, edge(*r))?;
                     let c = Carrier::new(&self.gfx, &s.glass)?;
                     self.bars.Children()?.InsertAtTop(&c.visual)?;
-                    if first || !self.side.shows(*i) {
+                    if first || !self.shows(*i) {
                         c.stow()?;
                         s.glass.show()?;
                     } else {
@@ -485,7 +514,7 @@ impl Overlay {
         }
 
         if first {
-            self.carry(st, motion, None, |i| self.side.shows(i).then_some(true));
+            self.carry(st, motion, None, |i| self.shows(i).then_some(true));
         }
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
 
@@ -611,7 +640,7 @@ impl Overlay {
                 self.below.Children()?.Remove(&s.glass.root)?;
                 let c = Carrier::new(&self.gfx, &s.glass)?;
                 self.bars.Children()?.InsertAtTop(&c.visual)?;
-                if !self.side.shows(i) {
+                if !self.shows(i) {
                     c.stow()?;
                 }
                 self.carriers.push((i, c));
@@ -781,6 +810,14 @@ impl Overlay {
             let y = if st.cfg.bar.edge == Edge::Bottom { self.m.h - strip } else { 0 };
             v.push((0, y, self.m.w, y + strip, 0));
         }
+        // And one at the top, where a tucked island was.
+        if self.tucked && !self.kept_off {
+            if let Some(s) = self.surface(Slot::Bar(Island::Pill)) {
+                let r = px(s.rect, k);
+                let strip = (2.0 * k).round().max(2.0) as i32;
+                v.push((r.x as i32, 0, r.right() as i32, strip, 0));
+            }
+        }
         // Of what is a ghost only the pieces beside the window take clicks.
         let mut add = |i: Option<Island>, r: Rect, q: i32| {
             let (l, right, top, bottom) = (r.x as i32, r.right() as i32, r.y as i32, r.bottom() as i32);
@@ -790,11 +827,11 @@ impl Overlay {
             let window = (self.behind.0 - self.m.x, self.behind.1 - self.m.x);
             v.extend(smooth_core::layout::spared((l, right), window).1.into_iter().map(|(l, r)| (l, top, r, bottom, 0)));
         };
-        for (i, s) in self.bar.iter().filter(|b| self.side.shows(b.0) && matches!(b.1.what, What::Island(_))) {
+        for (i, s) in self.bar.iter().filter(|b| self.shows(b.0) && matches!(b.1.what, What::Island(_))) {
             add(Some(*i), px(self.to_the_edge(st, *i, s.rect), k), 0);
         }
         let panels = self.pins.iter().map(|p| &p.1).chain([&self.pop, &self.sheet, &self.menu].into_iter().flatten()).map(|s| (None, s));
-        for (i, s) in self.bar.iter().filter(|b| self.side.shows(b.0)).map(|b| (Some(b.0), &b.1)).chain(panels) {
+        for (i, s) in self.bar.iter().filter(|b| self.shows(b.0)).map(|b| (Some(b.0), &b.1)).chain(panels) {
             add(i, px(s.rect, k), (views::radius(&s.what, s.rect.h) * k) as i32);
         }
         if v != self.region {
@@ -892,7 +929,7 @@ impl Overlay {
     pub fn hit(&self, st: &State, x: f32, y: f32) -> Option<(Slot, Option<Place>)> {
         let mut slots = vec![Slot::Menu, Slot::Sheet, Slot::Pop];
         // An open panel covers its neighbours.
-        let (open, rest): (Vec<_>, Vec<_>) = self.bar.iter().filter(|b| self.side.shows(b.0)).partition(|b| !matches!(b.1.what, What::Island(_)));
+        let (open, rest): (Vec<_>, Vec<_>) = self.bar.iter().filter(|b| self.shows(b.0)).partition(|b| !matches!(b.1.what, What::Island(_)));
         // So does the pill when it speaks beyond a pinned one that has its place.
         let speaks = self.seat.is_some_and(|s| s.0 == Island::Pill);
         let (news, rest): (Vec<_>, Vec<_>) = rest.into_iter().partition(|b| speaks && b.0 == Island::Pill);
@@ -910,6 +947,14 @@ impl Overlay {
     pub fn spot(&self, s: Slot, p: Place) -> Option<(&Spot, Rect)> {
         let f = self.surface(s)?;
         Some((f.page.spot(p)?, f.page.place(p)?.offset(f.rect.x, f.rect.y)))
+    }
+    /// Is this point of the desktop the top edge where the tucked island was?
+    pub fn at_top(&self, (x, y): (i32, i32)) -> bool {
+        let strip = (6.0 * self.scale).max(4.0) as i32;
+        self.tucked && (self.m.y..=self.m.y + strip).contains(&y) && self.island(Island::Pill).is_some_and(|r| {
+            let (l, right) = self.ends(r.inset(-40.0, 0.0));
+            (l..right).contains(&x)
+        })
     }
     /// Where an island is, or the pinned panel that has its place.
     pub fn island(&self, i: Island) -> Option<Rect> {
@@ -939,7 +984,7 @@ impl Overlay {
         }
     }
     pub fn has_wave(&self) -> bool {
-        self.bar.iter().any(|b| self.side.shows(b.0) && b.1.page.has_wave())
+        self.bar.iter().any(|b| self.shows(b.0) && b.1.page.has_wave())
     }
 
     /// Send islands over the edge (`false`) or bring them back (`true`), in a wave that starts at
@@ -975,25 +1020,30 @@ impl Overlay {
         longest + motion.popover()
     }
 
+    pub fn shows(&self, i: Island) -> bool {
+        shows(self.side, self.tucked, i)
+    }
     /// Step aside, or come back. `from`: where along the bar the pointer is, if it is on this screen.
-    pub fn step_aside(&mut self, st: &State, motion: Motion, side: Side, from: Option<f32>) {
+    pub fn step_aside(&mut self, st: &State, motion: Motion, side: Side, tucked: bool, from: Option<f32>) {
         let was = std::mem::replace(&mut self.side, side);
-        if was == side {
+        let was_tucked = std::mem::replace(&mut self.tucked, tucked);
+        if (was, was_tucked) == (side, tucked) {
             return;
         }
-        if side.shows(Island::Pill) {
+        let before = move |i| shows(was, was_tucked, i);
+        if shows(side, tucked, Island::Pill) {
             let alone = side == Side::Pill;
-            self.unseen |= !was.shows(Island::Pill) && self.alone != alone;
+            self.unseen |= !before(Island::Pill) && self.alone != alone;
             self.alone = alone;
         }
-        let time = self.carry(st, motion, from, |i| Some(side.shows(i)).filter(|on| *on != was.shows(i)));
-        if side == Side::Gone {
+        let time = self.carry(st, motion, from, |i| Some(shows(side, tucked, i)).filter(|on| *on != before(i)));
+        if side == Side::Gone && was != Side::Gone {
             // Gone from the screen altogether, so the system can hand it to the video or the game.
             self.hide_at = Some(Instant::now() + time + Duration::from_millis(60));
             if !self.kept_off && self.input_visible {
                 win::raise(self.input);
             }
-        } else if was == Side::Gone {
+        } else if was == Side::Gone && side != Side::Gone {
             self.wake();
         }
         self.mask(st);
@@ -1130,7 +1180,7 @@ impl Overlay {
         let (b, at) = (&f.picture, f.at);
         let time = motion.flight();
         let k = self.scale;
-        let pill = self.surface(Slot::Bar(Island::Pill)).filter(|s| !time.is_zero() && self.side.shows(Island::Pill) && matches!(s.what, What::Island(_)))?.rect;
+        let pill = self.surface(Slot::Bar(Island::Pill)).filter(|s| !time.is_zero() && self.shows(Island::Pill) && matches!(s.what, What::Island(_)))?.rect;
         let to = px(views::bar::shot_place(st)?.offset(pill.x, pill.y), k);
         // As large as the pointer can hold, and all of it on the screen.
         let w = (f.width * k).min(self.m.w as f32 / 3.0);
@@ -1144,7 +1194,7 @@ impl Overlay {
     }
     /// Something has landed in an island: it gives way for a moment.
     pub fn land(&self, i: Island, motion: Motion) {
-        if let Some(s) = self.surface(Slot::Bar(i)).filter(|_| !motion.reduced && self.side.shows(i)) {
+        if let Some(s) = self.surface(Slot::Bar(i)).filter(|_| !motion.reduced && self.shows(i)) {
             let _ = s.glass.press(true, None).and_then(|_| s.glass.press(false, motion.bounce()));
         }
     }
@@ -1303,6 +1353,24 @@ mod tests {
         assert_eq!(Side::of(Scene { news: true, middle: true, ..away }), Side::Pill);
         assert_eq!(Side::of(Scene { middle: true, ..away }), Side::Panel);
         assert!(Side::Pill.shows(Island::Pill) && !Side::Pill.shows(Island::Apps));
+    }
+    #[test]
+    fn the_island_stays_or_steps_aside_as_chosen() {
+        let at_rest = Isle::default();
+        assert!(island_on(at_rest));
+        let hidden = Isle { away: true, ..at_rest };
+        assert!(!island_on(hidden), "it leaves with the bar");
+        assert!(island_on(Isle { stays: true, ..hidden }));
+        assert!(island_on(Isle { revealed: true, ..hidden }), "and comes back with it");
+        let covered = Isle { maximised: true, tuck: true, stays: true, ..at_rest };
+        assert!(!island_on(covered));
+        assert!(island_on(Isle { maximised: true, ..at_rest }), "only if asked to");
+        for wanted in [Isle { peeked: true, ..covered }, Isle { open: true, ..covered }, Isle { news: true, ..covered }] {
+            assert!(island_on(wanted), "{wanted:?}");
+        }
+        let video = Isle { full: true, stays: true, ..at_rest };
+        assert!(!island_on(video));
+        assert!(island_on(Isle { news: true, ..video }), "the volume still shows");
     }
     #[test]
     fn input_window_is_shown_only_when_needed() {

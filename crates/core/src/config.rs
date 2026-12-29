@@ -264,6 +264,18 @@ pub struct Bar {
     pub edge: Edge,
     /// Home as an island at the top, while the rest stays at the bottom.
     pub island: bool,
+    /// Below the top edge like the pieces of the bar, instead of attached to it.
+    pub island_floating: bool,
+    /// Opens with a click instead of by pointing at it.
+    pub island_click: bool,
+    /// What the resting island says next to the time.
+    pub island_date: bool,
+    pub island_battery: bool,
+    pub island_prayer: bool,
+    /// Stays on screen while the bar hides.
+    pub island_stays: bool,
+    /// Steps aside over a maximised window, until the pointer rests at the top edge.
+    pub island_tuck: bool,
     pub order: Vec<Island>,
     /// The first member keeps its place and its glass.
     pub joined: Vec<Vec<Island>>,
@@ -534,6 +546,13 @@ impl Default for Bar {
         Self {
             edge: Edge::Bottom,
             island: false,
+            island_floating: false,
+            island_click: false,
+            island_date: false,
+            island_battery: true,
+            island_prayer: true,
+            island_stays: true,
+            island_tuck: false,
             order: vec![Memory, Cpu, Status, Pill, Apps],
             joined: vec![],
             screens: Screens::All,

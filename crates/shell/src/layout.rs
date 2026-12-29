@@ -101,7 +101,8 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
             Some((Island::Pill, s)) => s,
             _ => (bar::size(st, sh, *ctx, Island::Pill).0, bar::pill_height(st)),
         };
-        out.push((Island::Pill, rect(((ctx.w - w) / 2.0).round(), 0.0, w, h)));
+        let y = if st.cfg.bar.island_floating { MARGIN } else { 0.0 };
+        out.push((Island::Pill, rect(((ctx.w - w) / 2.0).round(), y, w, h)));
     }
     out
 }
@@ -272,6 +273,32 @@ mod tests {
         assert_eq!((home.y, home.w, home.h), (0.0, 456.0, 700.0));
         let below = |v: &[(Island, Rect)]| v.iter().filter(|p| p.0 != Island::Pill).copied().collect::<Vec<_>>();
         assert_eq!(below(&open), below(&row), "the bar does not move when the island opens");
+    }
+
+    #[test]
+    fn a_floating_island_hangs_below_the_top_edge() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        (st.cfg.bar.island, st.cfg.bar.island_floating) = (true, true);
+        let find = |v: Vec<(Island, Rect)>| v.into_iter().find(|p| p.0 == Island::Pill).unwrap().1;
+        assert_eq!(find(islands(&st, &sh, &mut ctx, None)).y, MARGIN);
+        let open = find(islands(&st, &sh, &mut ctx, Some((Island::Pill, (400.0, 500.0)))));
+        assert_eq!((open.y, open.h), (MARGIN, 500.0));
+    }
+
+    #[test]
+    fn the_island_says_only_what_was_chosen() {
+        let sh = shared();
+        let (ctx, mut st) = screen(1920.0, 1080.0);
+        st.cfg.bar.island = true;
+        st.battery = Some(smooth_platform::power::Battery { percent: 50, charging: false, plugged: false, saver: false, minutes: None });
+        let width = |st: &State| bar::size(st, &sh, ctx, Island::Pill).0;
+        let all = width(&st);
+        st.cfg.bar.island_battery = false;
+        let bare = width(&st);
+        assert!(bare < all);
+        st.cfg.bar.island_date = true;
+        assert!(width(&st) > bare);
     }
 
     #[test]

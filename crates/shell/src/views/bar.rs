@@ -820,15 +820,20 @@ fn island_tail(f: &mut Flow, st: &State) {
         f.add(1.0, |ui, r| ui.p.fill(r.inset(0.0, 12.0), 0.0, c.line));
         f.gap(12.0);
     }
+    if idle && st.cfg.bar.island_date {
+        let day = st.today();
+        f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), ty::BODY, 400, c.dim);
+        f.gap(10.0);
+    }
     let (time, widest) = st.bar_clock();
     f.sized(&time, &widest, ty::BODY, 600, c.text);
-    if let Some(b) = st.battery.as_ref().filter(|_| idle) {
+    if let Some(b) = st.battery.as_ref().filter(|_| idle && st.cfg.bar.island_battery) {
         f.gap(12.0);
         f.icon(battery_glyph(b), 17.0, if b.percent <= 10 && !b.plugged { c.bad } else { c.text });
         f.gap(3.0);
         f.sized(&smooth_core::i18n::percent(b.percent), "88%", ty::SMALL, 400, c.dim);
     }
-    if let Some(p) = st.praying.as_ref().filter(|_| idle) {
+    if let Some(p) = st.praying.as_ref().filter(|_| idle && st.cfg.bar.island_prayer) {
         let (i, left) = smooth_core::prayer::next(&p.times, p.tomorrow_fajr, minutes(st.now));
         let soon = left <= smooth_core::prayer::COUNTDOWN;
         let when = if soon { tr("in {} min").replace("{}", &left.to_string()) } else { st.clock((minutes(st.now) + left).rem_euclid(1440)) };
