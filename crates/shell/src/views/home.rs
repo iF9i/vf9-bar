@@ -92,7 +92,8 @@ fn tiles(st: &State) -> bool {
 
 /// What is still to come today, or else the next prayer.
 fn coming(st: &State) -> Vec<(String, String)> {
-    let mut v: Vec<_> = st.agenda(st.today()).into_iter().filter(|e| e.0 >= st.now).take(2).map(|(start, _, title, ..)| (st.clock(minutes(start)), title)).collect();
+    let events = if st.cfg.home.calendar { st.agenda(st.today()) } else { vec![] };
+    let mut v: Vec<_> = events.into_iter().filter(|e| e.0 >= st.now).take(2).map(|(start, _, title, ..)| (st.clock(minutes(start)), title)).collect();
     if let Some(p) = st.praying.as_ref().filter(|_| v.len() < 2) {
         let (i, left) = smooth_core::prayer::next(&p.times, p.tomorrow_fajr, minutes(st.now));
         v.push((st.clock((minutes(st.now) + left).rem_euclid(1440)), prayer_name(i).to_string()));
@@ -111,7 +112,9 @@ fn squares(ui: &mut Ui) {
     ui.text(&capital(weekday(st.today().weekday())), d.cut_top(18.0), ty::SMALL, 600, c.accent);
     ui.text(&st.clock(minutes(st.now)), d.cut_top(40.0), ty::HERO, 600, c.text);
     ui.text(&day_month(st.today()), d.cut_top(18.0), ty::SMALL, 400, c.dim);
-    ui.spot(day, tr("Whole month"), round::CARD, Act::Month);
+    if st.cfg.home.calendar {
+        ui.spot(day, tr("Whole month"), round::CARD, Act::Month);
+    }
 
     ui.card(next);
     let mut n = next.inset(12.0, 10.0);
@@ -123,7 +126,9 @@ fn squares(ui: &mut Ui) {
         ui.text(&when, n.cut_top(20.0), ty::SMALL, 600, c.accent);
         ui.text(&what, n.cut_top(20.0), ty::BODY, 600, c.text);
     }
-    ui.spot(next, tr("Whole month"), round::CARD, Act::Month);
+    if st.cfg.home.calendar {
+        ui.spot(next, tr("Whole month"), round::CARD, Act::Month);
+    }
 
     if let Some(p) = player_head(st) {
         a.cut_top(8.0);
@@ -756,6 +761,19 @@ mod tests {
         st.whole_day = true;
         st.show_tab(Tab::Stash);
         assert_eq!(tab(&st, small), Some(Tab::Stash));
+    }
+
+    #[test]
+    fn with_the_calendar_off_the_island_names_no_events() {
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };
+        let mut st = State::new(Default::default(), look);
+        let start = st.today().at(23 * 60);
+        st.events = vec![smooth_core::ics::Event { title: "Private".into(), place: String::new(), start, end: start + 600, all_day: false }];
+        st.now = st.today().at(0);
+        st.cfg.home.calendar = true;
+        assert_eq!(coming(&st).len(), 1);
+        st.cfg.home.calendar = false;
+        assert!(coming(&st).is_empty());
     }
 
     #[test]

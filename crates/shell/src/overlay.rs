@@ -119,6 +119,9 @@ pub enum Side {
     Gone,
 }
 
+/// How far beside the island still counts as it.
+pub const PEEK_REACH: f32 = 40.0;
+
 fn shows(side: Side, tucked: bool, i: Island) -> bool {
     side.shows(i) && !(tucked && i == Island::Pill)
 }
@@ -952,7 +955,7 @@ impl Overlay {
     pub fn at_top(&self, (x, y): (i32, i32)) -> bool {
         let strip = (6.0 * self.scale).max(4.0) as i32;
         self.tucked && (self.m.y..=self.m.y + strip).contains(&y) && self.island(Island::Pill).is_some_and(|r| {
-            let (l, right) = self.ends(r.inset(-40.0, 0.0));
+            let (l, right) = self.ends(r.inset(-PEEK_REACH, 0.0));
             (l..right).contains(&x)
         })
     }

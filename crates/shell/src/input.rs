@@ -349,7 +349,7 @@ impl App {
             return;
         }
         // The island opens by pointing at it, unless a click was asked for.
-        if self.st.cfg.bar.floats_home() && !self.st.cfg.bar.island_click && self.shown.panel.is_none() && matches!(hit, Some((_, Slot::Bar(Island::Pill), _))) && spot.is_some() {
+        if self.st.cfg.bar.floats_home() && !self.st.cfg.bar.island_click && self.st.pill().opens_home() && self.shown.panel.is_none() && matches!(hit, Some((_, Slot::Bar(Island::Pill), _))) && spot.is_some() {
             return self.after(Tick::Tip, 180);
         }
         if self.soft {
@@ -389,7 +389,7 @@ impl App {
         }
         let Some((s, r)) = self.screens[n].spot(slot, place).map(|(s, r)| (s.clone(), r)) else { return };
         let mon = self.screens[n].m.id;
-        if self.st.cfg.bar.floats_home() && !self.st.cfg.bar.island_click && self.shown.panel.is_none() && slot == Slot::Bar(Island::Pill) {
+        if self.st.cfg.bar.floats_home() && !self.st.cfg.bar.island_click && self.st.pill().opens_home() && self.shown.panel.is_none() && slot == Slot::Bar(Island::Pill) {
             let from = self.screens[n].island(Island::Pill).unwrap_or(r);
             self.open_soft(What::Home, mon, from);
             return self.prepare(&What::Home);
@@ -1243,8 +1243,13 @@ impl App {
             Key::Sound => toggle(self, What::Quick(Quick::Sound), false),
             Key::Quick => toggle(self, What::Quick(Quick::Main), false),
             Key::Notifications if self.st.cfg.bar.floats_home() => {
+                let other = self.showing(&What::Lists) && crate::views::home::listed(&self.st) != Tab::Notes;
                 self.st.show_tab(Tab::Notes);
-                toggle(self, What::Lists, false);
+                if other {
+                    self.dirty |= topic::VIEW;
+                } else {
+                    toggle(self, What::Lists, false);
+                }
             }
             Key::Notifications => {
                 let home = self.open_panels().find(|p| p.what == What::Home).and_then(|p| self.screen(p.monitor));

@@ -2,7 +2,7 @@
 //! what the change touched. Between events it sleeps.
 use crate::icons::FACE;
 use crate::jobs::{self, Link, Loader, Msg};
-use crate::overlay::{button_of, grows_from, in_the_middle, island_on, panel_owner, Hold, Isle, Overlay, Panel, Scene, Shown, Side, Slot};
+use crate::overlay::{button_of, grows_from, in_the_middle, island_on, panel_owner, Hold, Isle, Overlay, Panel, Scene, Shown, Side, Slot, PEEK_REACH};
 use crate::state::*;
 use crate::surface::{Place, Poke, LEAP};
 use crate::update::Answer;
@@ -1824,7 +1824,7 @@ impl App {
             }
             // What is in front on that screen decides, not only what has the keyboard.
             let top = self.st.wins.iter().find(|w| w.monitor == s.m.id && !w.minimized).map(|w| w.hwnd);
-            if top.is_some_and(wins::maximized) {
+            if in_front(&self.st.wins, front, s.m.id).is_some_and(wins::maximized) {
                 self.maxed.push(s.m.id);
             }
             if [Some(front), top].into_iter().flatten().any(|h| wins::fullscreen(h) == Some(s.m.id)) {
@@ -1942,7 +1942,7 @@ impl App {
                 let s = &self.screens[n];
                 let (x, y) = self.pointer();
                 let (x, y) = s.desktop_point(x, y);
-                if s.island(Island::Pill).is_some_and(|r| r.inset(-24.0, -24.0).contains(x, y)) {
+                if s.island(Island::Pill).is_some_and(|r| r.inset(-PEEK_REACH, -PEEK_REACH).contains(x, y)) {
                     self.after(Tick::Look, 400);
                 } else {
                     self.peeked = None;
@@ -3035,9 +3035,26 @@ fn active_levels(listening: bool, playing: bool, incoming: [f32; os::audio::BAND
     (listening && playing).then_some(incoming)
 }
 
+/// The window in front on a screen. The list keeps the order it was last read in, which switching windows does not
+/// change, so whoever has the keyboard comes first.
+fn in_front(list: &[wins::Win], front: isize, monitor: isize) -> Option<isize> {
+    let here = |w: &&wins::Win| w.monitor == monitor && !w.minimized;
+    list.iter().filter(here).find(|w| w.hwnd == front).or_else(|| list.iter().find(here)).map(|w| w.hwnd)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_window_in_front_counts_whatever_the_list_says() {
+        let win = |hwnd, monitor, minimized| wins::Win { hwnd, title: String::new(), aumid: String::new(), exe: String::new(), pid: 0, minimized, monitor };
+        let list = [win(1, 1, true), win(2, 1, false), win(3, 1, false), win(4, 2, false)];
+        assert_eq!(in_front(&list, 3, 1), Some(3), "switched to, though the list is still in the old order");
+        assert_eq!(in_front(&list, 4, 1), Some(2), "in front on another screen");
+        assert_eq!(in_front(&list, 0, 2), Some(4));
+        assert_eq!(in_front(&list, 0, 3), None);
+    }
 
     #[test]
     fn pc_alert_needs_a_free_pill() {

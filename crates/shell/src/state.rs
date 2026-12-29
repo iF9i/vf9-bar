@@ -480,6 +480,12 @@ pub enum Pill {
     Next(i64, String),
     Idle,
 }
+impl Pill {
+    /// Whether pointing at the island may open Home over it: not over what is there to be clicked.
+    pub fn opens_home(&self) -> bool {
+        !matches!(self, Pill::Toast | Pill::Volume | Pill::Shot)
+    }
+}
 
 pub struct State {
     pub cfg: Config,
@@ -946,6 +952,12 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn pointing_at_the_island_never_covers_what_it_is_showing() {
+        assert!([Pill::Idle, Pill::Timer, Pill::Live].iter().all(Pill::opens_home));
+        assert!(![Pill::Toast, Pill::Volume, Pill::Shot].iter().any(Pill::opens_home));
+    }
+
     #[test]
     fn a_pin_holds_for_the_pages_of_a_panel() {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
