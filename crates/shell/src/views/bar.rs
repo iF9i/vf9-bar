@@ -556,10 +556,10 @@ fn underline(key: &str, r: Rect, w: f32, col: Color) -> Sprite {
     Sprite { key: format!("dot:{key}"), r: rect(r.cx() - w / 2.0, r.bottom() - 6.0, w, 3.4), draw: Drawn::Dot(col), badge: None, magnify: false }
 }
 /// What the Start button shows: the user's own picture first.
-fn start_draw(own: Option<Rc<Bitmap>>, squares: bool, open: bool) -> Drawn {
+fn start_draw(own: Option<Rc<Bitmap>>, smooth: bool, open: bool) -> Drawn {
     match own {
         Some(b) => Drawn::Icon(b, 1.0),
-        None if squares => Drawn::Squares(open),
+        None if smooth => Drawn::Smooth,
         None => Drawn::Mark(open),
     }
 }
@@ -858,10 +858,10 @@ fn island_tail(f: &mut Flow, st: &State) {
 #[cfg(test)]
 mod tests {
     #[test]
-    fn start_shows_squares_only_when_asked_and_a_picture_wins() {
+    fn start_shows_smooth_only_when_asked_and_a_picture_wins() {
         use super::*;
         assert!(start_draw(None, false, true) == Drawn::Mark(true));
-        assert!(start_draw(None, true, false) == Drawn::Squares(false));
+        assert!(start_draw(None, true, false) == Drawn::Smooth);
         let own = Bitmap::new(1, 1, vec![255; 4]);
         assert!(start_draw(Some(own.clone()), true, false) == Drawn::Icon(own, 1.0));
     }

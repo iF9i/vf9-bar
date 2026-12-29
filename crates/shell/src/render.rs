@@ -301,6 +301,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "menu-start" => What::Menu(Menu::StartApp("Notes".into())),
         "menu-power" => What::Menu(Menu::Power),
         "menu-clear" => What::Menu(Menu::Clear),
+        "menu-end" => What::Menu(Menu::EndProgram("Notes".into())),
         "menu-uninstall" => What::Menu(Menu::Uninstall("Notes".into())),
         "menu-reset" => What::Menu(Menu::UseReset),
         "bar-ai" | "bar-ai-names" | "bar-ai-rings" | "bar-ai-none" => {

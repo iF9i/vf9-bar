@@ -29,6 +29,9 @@ pub fn question(st: &State, id: &str) -> String {
     };
     tr("Uninstall {}?").replace("{}", &name)
 }
+pub fn end_question(st: &State, exe: &str) -> String {
+    tr("End {}? Unsaved work is lost.").replace("{}", &st.app_name(exe))
+}
 fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
     let i = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: false });
     let bad = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: true });
@@ -93,6 +96,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v
         }
         Menu::Uninstall(id) => confirm(question(st, id), g::DELETE, tr("Uninstall"), Act::Uninstall(id.clone())),
+        Menu::EndProgram(exe) => confirm(end_question(st, exe), g::STOP, tr("End task"), Act::EndProgram(exe.clone())),
         Menu::Clear => confirm(tr("Clear everything? What is pinned stays.").into(), g::DELETE, tr("Clear everything"), Act::StashClear),
         Menu::ConfirmSession(s) => {
             let (question, glyph, label) = match s {

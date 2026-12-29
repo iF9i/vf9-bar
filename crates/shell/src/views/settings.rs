@@ -420,7 +420,7 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Colour from the album cover"), "", cfg.look.album_colour, |c| c.look.album_colour ^= true);
             l.field(tr("Any other colour"), tr("Type it like #1f63d6 and press Enter"), Field::Accent, "#1f63d6");
             if !cfg.bar.icons.contains_key(super::bar::START) {
-                l.pick(tr("Start sign"), "", picks!(cfg.bar.start_squares, bar.start_squares; tr("Logo") => false, tr("Four squares") => true));
+                l.pick(tr("Start sign"), "", picks!(cfg.bar.start_squares, bar.start_squares; "VF9" => false, "Smooth" => true));
             }
             match cfg.bar.icons.contains_key(super::bar::START) {
                 true => l.button(tr("Start button picture"), tr("Your own picture"), tr("Original icon"), Act::ResetIcon(super::bar::START.into())),

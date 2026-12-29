@@ -67,6 +67,8 @@ pub enum Menu {
     Icon,
     /// Asks first: many uninstallers do not.
     Uninstall(String),
+    /// Asks first: what was not saved is lost.
+    EndProgram(String),
     ConfirmSession(Session),
     ReplaceTimer,
     /// Asks first, too: what was copied is not kept anywhere else.
@@ -203,6 +205,8 @@ pub enum Act {
     CloseApp(String),
     EndTask(String, Vec<isize>),
     EndProcess(u32),
+    /// Every process of the program at this path.
+    EndProgram(String),
     Window(isize),
     ShowDesktop,
     CloseWindow(isize),

@@ -294,7 +294,7 @@ pub struct Bar {
     /// App icon size in device-independent pixels.
     pub icon_size: f32,
     pub magnify: bool,
-    /// Four squares on the Start button instead of the logo of the program.
+    /// The logo of Smooth on the Start button instead of the logo of the program.
     pub start_squares: bool,
     pub centre: Centre,
     pub middle_click_closes: bool,

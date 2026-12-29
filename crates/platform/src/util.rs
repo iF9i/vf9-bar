@@ -355,6 +355,32 @@ pub fn thread(name: &str, f: impl FnOnce() + Send + 'static) -> bool {
     r.is_ok()
 }
 
+/// Whether the list of programs may offer to end this one: nothing of Windows, and not ourselves.
+pub fn can_end(exe: &str, windows: &str, own: &str) -> bool {
+    let e = exe.to_lowercase();
+    let w = format!("{}\\", windows.trim_end_matches('\\').to_lowercase());
+    !e.is_empty() && !windows.is_empty() && !e.starts_with(&w) && e != own.to_lowercase()
+}
+
+/// Every running process of one program.
+pub fn pids_of(exe: &str) -> Vec<u32> {
+    use windows::Win32::System::Diagnostics::ToolHelp::*;
+    let mut out = vec![];
+    unsafe {
+        let Ok(s) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return out };
+        let mut e = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let mut more = Process32FirstW(s, &mut e).is_ok();
+        while more {
+            if process_path(e.th32ProcessID).is_some_and(|p| p.eq_ignore_ascii_case(exe)) {
+                out.push(e.th32ProcessID);
+            }
+            more = Process32NextW(s, &mut e).is_ok();
+        }
+        let _ = CloseHandle(s);
+    }
+    out
+}
+
 pub fn process_path(pid: u32) -> Option<String> {
     unsafe {
         let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
@@ -499,5 +525,41 @@ mod hijri_tests {
     #[test]
     fn ramadan_1447_is_in_march_2026() {
         assert_eq!(super::hijri(2026, 3, 15).map(|h| (h.0, h.1)), Some((1447, 9)));
+    }
+}
+
+#[cfg(test)]
+mod end_tests {
+    use super::can_end;
+    #[test]
+    fn only_programs_that_are_not_windows_or_ourselves_can_be_ended() {
+        let can = |e| can_end(e, r"C:\Windows", r"C:\Apps\vf9bar.exe");
+        assert!(can(r"C:\Program Files\Game\game.exe"));
+        assert!(can(r"C:\WindowsApps\x.exe"));
+        assert!(!can(r"c:\windows\explorer.exe"));
+        assert!(!can(r"C:\Windows\System32\svchost.exe"));
+        assert!(!can(r"C:\Apps\VF9Bar.exe"));
+        assert!(!can(""));
+        assert!(!can_end(r"C:\x.exe", "", ""));
+    }
+}
+
+#[cfg(test)]
+mod end_live_tests {
+    #[test]
+    fn every_process_of_a_program_is_found_and_ended() {
+        // A copy under a name of its own, so that nothing else on this computer can be hit.
+        let dir = std::env::temp_dir().join(format!("vf9bar-end-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("vf9bar-dummy.exe");
+        std::fs::copy(r"C:\Windows\System32\PING.EXE", &exe).unwrap();
+        let mut two: Vec<_> = (0..2).map(|_| std::process::Command::new(&exe).args(["-n", "60", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().unwrap()).collect();
+        let found = super::pids_of(&exe.to_string_lossy().to_uppercase());
+        let ended = found.iter().all(|p| crate::wins::end_task(*p));
+        let codes: Vec<_> = two.iter_mut().map(|c| c.wait().unwrap().code()).collect();
+        let _ = std::fs::remove_dir_all(&dir);
+        assert_eq!(found.len(), 2);
+        assert!(ended);
+        assert_eq!(codes, [Some(1), Some(1)]);
     }
 }

@@ -54,7 +54,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
         }
         What::Joined(i) => (PROCESSOR_WIDTH, (2.0 * PAD + joined_height(st, *i)).min(max)),
         What::Widget(i) => match i {
-            Island::Memory => (340.0, PAD * 2.0 + HEAD + CHART + GAP + 34.0 + TOP as f32 * 38.0),
+            Island::Memory => (340.0, PAD * 2.0 + HEAD + CHART + GAP + 34.0 + (TOP + 1) as f32 * 38.0),
             Island::Cpu => (PROCESSOR_WIDTH, (PAD * 2.0 + HEAD + CHART + GAP + FACTS + GAP + 34.0 + TOP as f32 * 38.0).min(max)),
             Island::Gpu if st.stats.gpu.is_none() => (384.0, 130.0),
             Island::Gpu => (384.0, (PAD * 2.0 + HEAD + CHART + GAP + 2.0 * (FACTS + GAP) + 34.0 + TOP as f32 * 38.0).min(max)),
@@ -369,6 +369,14 @@ fn share(v: f32) -> String {
     let s = if p < 9.95 { format!("{p:.1}") } else { format!("{p:.0}") };
     smooth_core::i18n::percent(if smooth_core::i18n::decimal_comma() { s.replace('.', ",") } else { s })
 }
+/// Part of all the memory, and how much that is.
+fn of_memory(st: &State, v: u64) -> String {
+    format!("{} · {}", share(v as f32 / st.stats.mem_total.max(1) as f32), bytes(v))
+}
+fn can_end(exe: &str) -> bool {
+    let own = std::env::current_exe().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+    smooth_platform::util::can_end(exe, &std::env::var("SystemRoot").unwrap_or_default(), &own)
+}
 fn top(ui: &mut Ui, mut a: Rect, by: Top) {
     let (st, c) = (ui.st, ui.c);
     let title = match by {
@@ -394,10 +402,23 @@ fn top(ui: &mut Ui, mut a: Rect, by: Top) {
             break;
         }
         let mut r = a.cut_top(38.0);
+        if by == Top::Memory && can_end(&p.exe) {
+            let ask = Act::Open(What::Menu(Menu::EndProgram(p.exe.clone())));
+            ui.spot(r, &format!("{}, {}", st.app_name(&p.exe), tr("End task")), round::SMALL, ask);
+        }
         ui.picture(&IconRef::App(p.exe.clone()), r.cut_left(26.0).center(24.0, 24.0));
         r.cut_left(10.0);
-        ui.right(&if by == Top::Memory { bytes(p.memory) } else { share(p.load) }, r.cut_right(74.0), ty::SMALL, 600, c.text);
+        let (value, wide) = if by == Top::Memory { (of_memory(st, p.memory), 112.0) } else { (share(p.load), 74.0) };
+        ui.right(&value, r.cut_right(wide), ty::SMALL, 600, c.text);
         ui.text(&st.app_name(&p.exe), r, ty::BODY, 400, c.text);
+    }
+    // What the list does not name: Windows itself, drivers, services and the smaller programs.
+    let listed: u64 = st.top.get(&by).into_iter().flatten().take(TOP).map(|p| p.memory).sum();
+    if by == Top::Memory && listed > 0 && a.h >= 37.0 {
+        let mut r = a.cut_top(38.0);
+        r.cut_left(36.0);
+        ui.right(&of_memory(st, st.stats.mem_used.saturating_sub(listed)), r.cut_right(112.0), ty::SMALL, 600, c.dim);
+        ui.text(tr("Windows and everything else"), r, ty::BODY, 400, c.dim);
     }
 }
 
