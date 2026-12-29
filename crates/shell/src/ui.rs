@@ -155,10 +155,12 @@ pub enum Drawn {
     Dot(Color),
     /// The mark of Start, and whether Start is open.
     Mark(bool),
+    /// Four squares in its place, and whether Start is open.
+    Squares(bool),
 }
 impl Drawn {
     pub fn is_mark(&self) -> bool {
-        matches!(self, Drawn::Mark(_))
+        matches!(self, Drawn::Mark(_) | Drawn::Squares(_))
     }
 }
 impl PartialEq for Drawn {
@@ -167,7 +169,7 @@ impl PartialEq for Drawn {
             (Drawn::Icon(a, x), Drawn::Icon(b, y)) => Rc::ptr_eq(a, b) && x == y,
             (Drawn::Letter(a), Drawn::Letter(b)) => a == b,
             (Drawn::Dot(a), Drawn::Dot(b)) => a == b,
-            (Drawn::Mark(a), Drawn::Mark(b)) => a == b,
+            (Drawn::Mark(a), Drawn::Mark(b)) | (Drawn::Squares(a), Drawn::Squares(b)) => a == b,
             _ => false,
         }
     }
@@ -602,12 +604,24 @@ fn mark(p: &Painter, col: Color, wing: Option<[Color; 3]>, r: Rect) {
     p.image_fit(&Bitmap::new(SIDE, SIDE, bgra), r, 1.0);
 }
 
+/// Four rounded squares, as much room as the icon of an app.
+fn squares(p: &Painter, col: Color, r: Rect) {
+    let side = r.w.min(r.h) * 0.72;
+    let gap = side * 0.12;
+    let q = (side - gap) / 2.0;
+    for i in 0..4 {
+        let (x, y) = ((i % 2) as f32 * (q + gap), (i / 2) as f32 * (q + gap));
+        p.fill(rect(r.cx() - side / 2.0 + x, r.cy() - side / 2.0 + y, q, q), q * 0.22, col);
+    }
+}
+
 pub fn draw_sprite(p: &Painter, c: &Palette, s: &Sprite, r: Rect) {
     match &s.draw {
         Drawn::Icon(b, o) => p.image_fit(b, r, *o),
         Drawn::Letter(n) => letter(p, c, n, r),
         Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
         Drawn::Mark(open) => mark(p, c.text, open.then(|| wing(c)), r),
+        Drawn::Squares(open) => squares(p, if *open { c.accent } else { c.text }, r),
     }
     if let Some(b) = &s.badge {
         // Large enough to read a number, small enough to leave the icon recognisable.

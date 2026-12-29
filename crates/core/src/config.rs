@@ -18,6 +18,8 @@ macro_rules! choice {
 
 choice!(PlaylistOrder { Spotify, Name, Own });
 choice!(Edge { Bottom, Top });
+// What stands in the middle of the screen: home, or the bar as a whole. `Auto` takes the bar on a wide screen.
+choice!(Centre { Auto, Home, Bar });
 choice!(
     /// Which screens have a bar. With `Others` the main one keeps the taskbar of Windows, and Windows keeps the keys.
     Screens { All, Others, Main }
@@ -292,6 +294,9 @@ pub struct Bar {
     /// App icon size in device-independent pixels.
     pub icon_size: f32,
     pub magnify: bool,
+    /// Four squares on the Start button instead of the logo of the program.
+    pub start_squares: bool,
+    pub centre: Centre,
     pub middle_click_closes: bool,
     pub labels: bool,
     /// Show the language of the keyboard when there are several.
@@ -563,6 +568,8 @@ impl Default for Bar {
             dim: true,
             icon_size: 26.0,
             magnify: true,
+            start_squares: false,
+            centre: Centre::Auto,
             middle_click_closes: false,
             labels: true,
             language: true,

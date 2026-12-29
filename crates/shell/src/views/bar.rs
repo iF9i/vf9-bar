@@ -4,6 +4,8 @@ use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
 use smooth_compose::Align;
+use smooth_compose::Bitmap;
+use std::rc::Rc;
 use smooth_core::batteries::Power;
 use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Ai, Count, Detail, DiskShows, Island, Seat};
@@ -553,6 +555,14 @@ fn graphics_card(ui: &Ui, r: Rect, col: Color) {
 fn underline(key: &str, r: Rect, w: f32, col: Color) -> Sprite {
     Sprite { key: format!("dot:{key}"), r: rect(r.cx() - w / 2.0, r.bottom() - 6.0, w, 3.4), draw: Drawn::Dot(col), badge: None, magnify: false }
 }
+/// What the Start button shows: the user's own picture first.
+fn start_draw(own: Option<Rc<Bitmap>>, squares: bool, open: bool) -> Drawn {
+    match own {
+        Some(b) => Drawn::Icon(b, 1.0),
+        None if squares => Drawn::Squares(open),
+        None => Drawn::Mark(open),
+    }
+}
 fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     let c = f.c;
     let icon = st.cfg.bar.icon_size;
@@ -560,10 +570,10 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     f.add(SLOT, |ui, r| {
         let a = r.center(36.0, 32.0);
         let open = st.start_on == Some(ctx.monitor);
-        // The user's own picture, or the mark of the program, which is wide and so drawn a little larger.
         let own = st.cfg.bar.icons.get(START).and_then(|p| st.icon(p));
-        let side = if own.is_some() { icon } else { (icon * 1.3).min(36.0) };
-        let draw = own.map_or(Drawn::Mark(open), |b| Drawn::Icon(b, 1.0));
+        // The logo of the program is wide, and so drawn a little larger.
+        let side = if own.is_some() || st.cfg.bar.start_squares { icon } else { (icon * 1.3).min(36.0) };
+        let draw = start_draw(own, st.cfg.bar.start_squares, open);
         ui.out.sprites.push(Sprite { key: START.into(), r: a.center(side, side), draw, badge: None, magnify: true });
         if open {
             ui.out.sprites.push(underline(START, r, ON, c.accent));
@@ -847,6 +857,14 @@ fn island_tail(f: &mut Flow, st: &State) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn start_shows_squares_only_when_asked_and_a_picture_wins() {
+        use super::*;
+        assert!(start_draw(None, false, true) == Drawn::Mark(true));
+        assert!(start_draw(None, true, false) == Drawn::Squares(false));
+        let own = Bitmap::new(1, 1, vec![255; 4]);
+        assert!(start_draw(Some(own.clone()), true, false) == Drawn::Icon(own, 1.0));
+    }
     #[test]
     fn light_glass_adjusts_the_cover_but_not_the_fallback_twice() {
         use super::*;

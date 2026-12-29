@@ -42,6 +42,7 @@ pub fn run(args: &[String]) -> Result<()> {
         let scroll: f32 = val("scroll").and_then(|s| s.parse().ok()).unwrap_or(if name == "settings-bar" { 1050.0 } else { 0.0 });
         let mut st = demo(!has("light"), val("wall"), val("accent").and_then(Color::parse));
         st.cfg.bar.island = has("island");
+        st.cfg.bar.start_squares = has("squares");
         crate::typeface::choose(&gfx, &st.cfg.look.font);
         if name == "layers" {
             let dir = std::path::PathBuf::from(args.get(1).map_or(".", |s| s.as_str()));
@@ -631,10 +632,12 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, scroll: f3
 }
 fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32, scroll: f32) -> Result<(u32, u32, Vec<u8>)> {
     let sh = &gfx.shared;
-    let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+    // `width=3440` renders the bar of a wider screen.
+    let wide: f32 = std::env::args().find_map(|a| a.strip_prefix("width=")?.parse().ok()).unwrap_or(1920.0);
+    let mut ctx = Ctx { apps: 10, monitor: 1, w: wide, h: if wide > 1920.0 { 1440.0 } else { 1080.0 } };
     let (w, h) = match list.first() {
         // The island is at the other end of the screen.
-        None => (1920.0, if st.cfg.bar.floats_home() { 1080.0 } else { 130.0 }),
+        None => (wide, if st.cfg.bar.floats_home() { ctx.h } else { 130.0 }),
         Some(x) => {
             let s = views::size(st, sh, ctx, x);
             (s.0 + 80.0, s.1 + 80.0)

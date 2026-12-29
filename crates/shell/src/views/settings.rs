@@ -419,6 +419,9 @@ fn rows(l: &mut List, p: Page) {
             accent(l);
             l.toggle(tr("Colour from the album cover"), "", cfg.look.album_colour, |c| c.look.album_colour ^= true);
             l.field(tr("Any other colour"), tr("Type it like #1f63d6 and press Enter"), Field::Accent, "#1f63d6");
+            if !cfg.bar.icons.contains_key(super::bar::START) {
+                l.pick(tr("Start sign"), "", picks!(cfg.bar.start_squares, bar.start_squares; tr("Logo") => false, tr("Four squares") => true));
+            }
             match cfg.bar.icons.contains_key(super::bar::START) {
                 true => l.button(tr("Start button picture"), tr("Your own picture"), tr("Original icon"), Act::ResetIcon(super::bar::START.into())),
                 false => l.button(tr("Start button picture"), "", tr("Change icon…"), Act::ChooseIcon(super::bar::START.into())),
@@ -435,6 +438,7 @@ fn rows(l: &mut List, p: Page) {
         Page::Bar => {
             l.section(tr("Position"));
             l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
+            l.pick(tr("In the middle"), tr("Automatic centres the whole bar on a wide screen"), picks!(cfg.bar.centre, bar.centre; tr("Automatic") => Centre::Auto, tr("Home") => Centre::Home, tr("Whole bar") => Centre::Bar));
             if cfg.bar.edge == Edge::Bottom {
                 l.pick(tr("Home"), "", picks!(cfg.bar.island, bar.island; tr("On the bar") => false, tr("Island on top") => true));
             }

@@ -3,13 +3,15 @@ use crate::state::State;
 use crate::ui::Ctx;
 use crate::views::bar;
 use smooth_compose::painter::Shared;
-use smooth_core::config::{Edge, Island};
-use smooth_core::layout::{fit_apps, grow, row_around, Item, Placed};
+use smooth_core::config::{Centre, Edge, Island};
+use smooth_core::layout::{fit_apps, grow, row, row_around, Item, Placed};
 use smooth_core::{rect, Rect};
 use std::cmp::Ordering;
 
 pub const GAP: f32 = 8.0;
 pub const MARGIN: f32 = 8.0;
+/// From this shape on (21:9 and wider) a row with unequal sides looks lopsided.
+const WIDE: f32 = 2.2;
 /// The strip kept free for the bar.
 pub const STRIP: f32 = bar::PILL_H + MARGIN * 2.0 - 4.0;
 
@@ -62,12 +64,18 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     }
     // At the end of the row, the button for the desktop goes to the corner, where Windows has its own. The rest stays in the middle.
     let corner = items.pop_if(|i| i.kind == Island::ShowDesktop).map(|i| Placed { kind: i.kind, x: (ctx.w - MARGIN - i.w).floor(), w: i.w });
-    let mut placed = row_around(&items, Island::Pill, ctx.w, GAP, MARGIN);
+    let whole = match st.cfg.bar.centre {
+        Centre::Auto => ctx.w / ctx.h >= WIDE,
+        Centre::Home => false,
+        Centre::Bar => true,
+    };
+    let lay = |items: &[Item<Island>]| if whole { row(items, ctx.w, GAP) } else { row_around(items, Island::Pill, ctx.w, GAP, MARGIN) };
+    let mut placed = lay(&items);
     let corner = corner.filter(|c| {
         let room = placed.last().is_none_or(|p| p.x + p.w + GAP <= c.x);
         if !room {
             items.push(Item { kind: c.kind, w: c.w });
-            placed = row_around(&items, Island::Pill, ctx.w, GAP, MARGIN);
+            placed = lay(&items);
         }
         room
     });
@@ -419,6 +427,23 @@ mod tests {
         let all = [home, at(quick, 384.0), at(more, 404.0)];
         assert_eq!(beside(&all, at(1000.0, 384.0), w), quick - 10.0 - 384.0);
         assert_eq!(beside(&all, at(1000.0, 700.0), w), 1000.0, "no room anywhere");
+    }
+    #[test]
+    fn a_wide_screen_centres_the_whole_bar_and_others_keep_home_in_the_middle() {
+        use smooth_core::config::Centre;
+        let sh = shared();
+        let off = |w: f32, h: f32, centre: Centre| {
+            let (mut ctx, mut st) = screen(w, h);
+            st.cfg.bar.centre = centre;
+            let v = islands(&st, &sh, &mut ctx, None);
+            let pill = v.iter().find(|p| p.0 == Island::Pill).unwrap().1.cx() - w / 2.0;
+            let whole = (v[0].1.x + v[v.len() - 1].1.right()) / 2.0 - w / 2.0;
+            (pill.abs() <= 1.0, whole.abs() <= 1.0)
+        };
+        assert_eq!(off(1920.0, 1080.0, Centre::Auto), (true, false));
+        assert_eq!(off(3440.0, 1440.0, Centre::Auto), (false, true));
+        assert_eq!(off(3440.0, 1440.0, Centre::Home), (true, false));
+        assert_eq!(off(1920.0, 1080.0, Centre::Bar), (false, true));
     }
     #[test]
     fn start_and_search_share_an_anchor() {
