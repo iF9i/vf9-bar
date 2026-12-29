@@ -27,7 +27,13 @@ VF9 Bar **نسخة معدّلة** من [Smooth](https://github.com/fursonek/smoo
 - الخطوط: Montserrat وAlexandria لأصحابها، برخصة SIL OFL.
 - مكتبات البرمجة ورخصها: [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt).
 
-## وش عدّلنا (2026-12-28)
+## وش عدّلنا (2026-12-29)
+
+**في 1.7.0 (الجزيرة)**
+- خيار جديد: اللوحة الرئيسية تصير «جزيرة» فوق الشاشة. يبدأ مطفي، وتشغّله من الإعدادات ← الشريط ← الموضع ← الرئيسية ← جزيرة فوق (والشريط تحت).
+- فيها الوقت، وتتغير مع الموسيقى والإشعارات والصوت ولقطة الشاشة، وتنفتح على الرئيسية والإعدادات السريعة والحافظة والإشعارات.
+- تختار: لاصقة بالحافة أو عايمة، تنفتح بالتأشير أو بالضغط، وش يطلع عليها (التاريخ، البطارية، الصلاة القادمة)، وتبقى أو تختفي مع الشريط.
+- خيار يخليها تفسح للنوافذ المكبّرة، وترجع لما تقرّب المؤشر من أعلى الشاشة.
 
 **في 1.6.1 (إصلاحات)**
 - فتح وضع ما عاد يطفي «عدم الإزعاج» إذا أنت اللي شغّلته.
@@ -81,6 +87,11 @@ Weather and town search by [Open-Meteo](https://open-meteo.com/) (CC BY 4.0). Li
 Changed on 2026-12-28: added Umm al-Qura prayer times, app groups, a town step in the welcome screen and a custom accent
 colour; the pill now stays in the middle of the screen; new name, logo and program identity; fonts renamed; upstream's changelog, pictures and release workflows removed.
 In 1.3.1: sandboxed programs can no longer put made-up icons or notifications on the bar.
+
+In 1.7.0: an optional island at the top of the screen for the Home panel (off by default: Settings, Bar, Position, Home, Island on
+top, with the bar at the bottom). It shows the time and changes with music, notifications, volume and screenshots, and opens into
+Home, quick controls, clipboard and notifications; attached or floating, opened by pointing or by a click, and it can make way for
+maximised windows.
 
 In 1.6.1: opening a mode no longer switches off a "do not disturb" you turned on yourself; music you play and pause during
 the prayer quiet is not resumed afterwards; turning the prayer quiet off ends it at once; saving a mode after changing
