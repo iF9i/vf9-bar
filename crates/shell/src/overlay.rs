@@ -1132,15 +1132,25 @@ impl Overlay {
     }
     /// The pointer touches the edge where the bar is hidden: answer at once.
     pub fn touched(&mut self, st: &State, motion: Motion, x: f32) {
+        if self.side != Side::Here {
+            self.light(motion, x, if st.cfg.bar.edge == Edge::Bottom { self.m.h as f32 } else { 0.0 });
+        }
+    }
+    /// The same answer at the top edge, where an island that stepped aside is called back.
+    pub fn touched_top(&mut self, motion: Motion, x: f32) {
+        self.light(motion, x, 0.0);
+    }
+    /// A soft light where the pointer touches an edge. `y` is in pixels of the screen.
+    fn light(&mut self, motion: Motion, x: f32, y: f32) {
         let time = motion.bloom();
-        if time.is_zero() || self.side == Side::Here {
+        if time.is_zero() {
             return;
         }
         if self.side == Side::Gone {
             self.wake();
             self.hide_at = Some(Instant::now() + time);
         }
-        let _ = self.touch.at(x * self.scale, if st.cfg.bar.edge == Edge::Bottom { self.m.h as f32 } else { 0.0 }, time);
+        let _ = self.touch.at(x * self.scale, y, time);
     }
     /// An island rises to meet the pointer.
     pub fn lift(&self, st: &State, i: Island, up: bool, motion: Motion) {

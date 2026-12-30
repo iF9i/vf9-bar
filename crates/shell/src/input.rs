@@ -128,6 +128,8 @@ impl App {
         // pointer goes anywhere without being seen.
         if self.screens[n].at_top(self.last) && !self.waiting(Tick::Peek) && !self.covered.contains(&self.screens[n].m.id) {
             // An island that stepped aside comes back when the pointer rests at its place on the top edge.
+            let x = self.screens[n].point(self.last.0 - self.screens[n].m.x, 0).0;
+            self.screens[n].touched_top(self.motion, x);
             self.after(Tick::Peek, 200);
         }
         if self.screens[n].side == Side::Here || self.waiting(Tick::Reveal) || self.covered.contains(&self.screens[n].m.id) {
