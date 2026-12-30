@@ -226,6 +226,8 @@ pub struct Overlay {
     bars: ContainerVisual,
     /// What lies over the window in use: it is faint and lets clicks through. With it, from where to where the window goes.
     ghosts: Vec<Island>,
+    /// One click has gone through them: the next one is theirs.
+    catching: bool,
     behind: (i32, i32),
     panels: ContainerVisual,
     /// Without a bar and without pinned panels: only for the menu of our icon.
@@ -314,6 +316,7 @@ impl Overlay {
             _target: target,
             bars,
             ghosts: vec![],
+            catching: false,
             behind: (0, 0),
             panels,
             bare: false,
@@ -836,7 +839,7 @@ impl Overlay {
         // Of what is a ghost only the pieces beside the window take clicks.
         let mut add = |i: Option<Island>, r: Rect, q: i32| {
             let (l, right, top, bottom) = (r.x as i32, r.right() as i32, r.y as i32, r.bottom() as i32);
-            if i.is_none_or(|i| !self.ghosts.contains(&i)) {
+            if i.is_none_or(|i| self.catching || !self.ghosts.contains(&i)) {
                 return v.push((l, top, right, bottom, q));
             }
             let window = (self.behind.0 - self.m.x, self.behind.1 - self.m.x);
@@ -1097,6 +1100,7 @@ impl Overlay {
         let ghosts: Vec<Island> = resting.filter(|b| over(b.1.rect)).map(|b| b.0).collect();
         let behind = window.map_or((0, 0), |w| (w.0, w.2));
         if (&ghosts, behind) != (&self.ghosts, self.behind) {
+            self.catching &= !ghosts.is_empty();
             (self.ghosts, self.behind) = (ghosts, behind);
             self.mask(st);
         }
@@ -1114,6 +1118,15 @@ impl Overlay {
     fn ends(&self, r: Rect) -> (i32, i32) {
         let r = px(r, self.scale);
         (self.m.x + r.x as i32, self.m.x + r.right() as i32)
+    }
+    /// Take the next click on what is see-through, or give it back.
+    pub fn catch(&mut self, st: &State, on: bool) {
+        if std::mem::replace(&mut self.catching, on) != on {
+            self.mask(st);
+        }
+    }
+    pub fn catching(&self) -> bool {
+        self.catching
     }
     pub fn yields(&self) -> bool {
         watched(self.side, self.tucked, &self.ghosts)

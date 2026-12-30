@@ -147,6 +147,10 @@ impl App {
         let Some(n) = self.index(h) else { return };
         let pos = (sx, sy);
         self.last = pos;
+        // Waiting for that second click, it must not open by being pointed at.
+        if self.screens[n].catching() {
+            return;
+        }
         if self.switch_cursor.is_some() && pointer_moved(&mut self.switch_cursor, pos) && matches!(self.hover, Some((_, Slot::Sheet, _))) {
             // Re-evaluate hover if a synthetic move already cached the spot under the still cursor.
             self.hover = None;
@@ -430,6 +434,11 @@ impl App {
             // Any other button means "never mind".
             win::capture(None);
             return self.let_go();
+        }
+        // The second click on something see-through only brings it back.
+        if self.screens[n].catching() && self.screens[n].ghost_at((sx, sy)).is_some() {
+            self.tapped = None;
+            return self.wake(self.screens[n].m.id);
         }
         let (x, y) = self.screens[n].desktop_point(sx, sy);
         self.point(n, Some((x, y)));

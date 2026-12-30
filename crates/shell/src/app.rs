@@ -179,6 +179,11 @@ pub struct Run {
     pub screens: u32,
 }
 
+/// Is a click here and now the second half of a double click that began `since` ago at `first`?
+fn second_click(since: Duration, first: (i32, i32), at: (i32, i32), double: Duration) -> bool {
+    since <= double && (first.0 - at.0).abs().max((first.1 - at.1).abs()) < 8
+}
+
 pub struct App {
     pub gfx: Rc<Gfx>,
     pub st: State,
@@ -239,7 +244,7 @@ pub struct App {
     /// The bar of this screen was called back from there, and somebody was at it at that moment.
     woken: Option<(isize, Instant)>,
     /// The last click that went through the bar: when and where.
-    tapped: Option<(Instant, (i32, i32))>,
+    pub(crate) tapped: Option<(Instant, (i32, i32))>,
     /// Whether the button is still down from it.
     tapping: bool,
     /// The screen where the pointer called the bar back.
@@ -526,18 +531,26 @@ impl App {
         let at = self.pointer();
         let (down, since) = util::main_button();
         let pressed = !std::mem::replace(&mut self.tapping, down) && (down || since);
-        let Some(id) = self.screens.iter().find(|s| s.ghost_at(at).is_some()).map(|s| s.m.id) else { return };
-        if !pressed {
-            return;
+        let id = self.screens.iter().find(|s| s.ghost_at(at).is_some()).map(|s| s.m.id);
+        let tapped = |t: Option<(Instant, (i32, i32))>| t.is_some_and(|(t, p)| second_click(t.elapsed(), p, at, util::double_click()));
+        // A click that is ours arrives at our own window, which sees to it.
+        if let Some(id) = id.filter(|id| pressed && !self.screens.iter().any(|s| s.m.id == *id && s.catching())) {
+            let again = tapped(self.tapped);
+            self.tapped = (!again).then(|| (Instant::now(), at));
+            if again {
+                self.wake(id);
+            }
         }
-        let again = self.tapped.is_some_and(|(t, p)| t.elapsed() <= util::double_click() && (p.0 - at.0).abs().max((p.1 - at.1).abs()) < 8);
-        self.tapped = (!again).then(|| (Instant::now(), at));
-        if again {
-            self.wake(id);
+        // The click after the first one stays here, or it lands on the title bar below and restores the window.
+        if !down {
+            let wait = tapped(self.tapped);
+            for s in &mut self.screens {
+                s.catch(&self.st, wait && id == Some(s.m.id));
+            }
         }
     }
     /// Keep the bar of this screen in front until nobody has been at it for a moment.
-    fn wake(&mut self, id: isize) {
+    pub(crate) fn wake(&mut self, id: isize) {
         self.woken = Some((id, Instant::now()));
         self.after(Tick::Asleep, 400);
     }
@@ -3133,5 +3146,17 @@ mod tests {
         assert!(!power_source_changed(base, Some(bat(80, true, false, false, Some(240)))));
         assert!(!power_source_changed(base, Some(bat(81, true, false, false, None))));
         assert!(!power_source_changed(None, None));
+    }
+}
+
+#[cfg(test)]
+mod catch_tests {
+    use super::*;
+    #[test]
+    fn a_second_click_is_one_that_is_soon_and_near() {
+        let d = Duration::from_millis(500);
+        assert!(second_click(Duration::from_millis(200), (100, 10), (103, 12), d));
+        assert!(!second_click(Duration::from_millis(600), (100, 10), (100, 10), d));
+        assert!(!second_click(Duration::from_millis(200), (100, 10), (120, 10), d));
     }
 }
