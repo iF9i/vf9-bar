@@ -234,8 +234,8 @@ pub struct App {
     /// Screens covered by something that is full screen, and those where a window reaches the bar.
     pub covered: Vec<isize>,
     reached: Vec<isize>,
-    /// The window in use lies under the bar of this screen, from here to there.
-    under: Option<(isize, (i32, i32))>,
+    /// Where the window in use is, and on which screen: what of the bar lies over it steps back.
+    under: Option<(isize, (i32, i32, i32, i32))>,
     /// The bar of this screen was called back from there, and somebody was at it at that moment.
     woken: Option<(isize, Instant)>,
     /// The last click that went through the bar: when and where.
@@ -515,10 +515,10 @@ impl App {
     }
 
     /// The window in use that the bar of this screen has to make way for, if nobody needs the bar right now.
-    fn window_under(&self, s: &Overlay) -> Option<(i32, i32)> {
+    fn window_under(&self, s: &Overlay) -> Option<(i32, i32, i32, i32)> {
         let id = s.m.id;
         let open = self.shown.panel.as_ref().is_some_and(|p| p.monitor == id) || self.shown.menu.as_ref().is_some_and(|p| p.monitor == id);
-        let busy = wanted_now(open, !matches!(self.grab, crate::input::Grab::None), self.woken.is_some_and(|w| w.0 == id), self.revealed == Some(id));
+        let busy = open || !matches!(self.grab, crate::input::Grab::None) || self.woken.is_some_and(|w| w.0 == id);
         self.under.filter(|u| self.st.cfg.bar.dim && u.0 == id && !busy).map(|u| u.1)
     }
     /// Clicks that go through the bar are not ours, so nobody tells us about them. Two in a row call the bar back.
@@ -1808,9 +1808,10 @@ impl App {
         let mut covered: Vec<isize> = vec![];
         self.reached.clear();
         self.maxed.clear();
-        let under = self.screens.iter().map(|s| s.m.id).zip(self.screens.iter().map(|s| s.area(&self.st))).find(|(id, area)| wins::reaches(front, *id, *area));
-        let under = under.filter(|_| self.st.wins.iter().any(|w| w.hwnd == front)).and_then(|(id, _)| wins::seen(front).map(|q| (id, (q.0, q.2))));
-        if under.map(|u| u.0) != self.under.map(|u| u.0) {
+        // Anywhere on a screen: which islands lie over it is for that screen to see, the one at the top too.
+        let under = self.screens.iter().find(|s| wins::reaches(front, s.m.id, (s.m.x, s.m.y, s.m.x + s.m.w, s.m.y + s.m.h))).map(|s| s.m.id);
+        let under = under.filter(|_| self.st.wins.iter().any(|w| w.hwnd == front)).and_then(|id| wins::seen(front).map(|q| (id, q)));
+        if under != self.under {
             // It does not step back from under the pointer: that is where the window was just chosen.
             if let Some((id, _)) = under.filter(|u| self.screens.iter().any(|s| s.m.id == u.0 && self.pointer.is_some_and(|p| p.0 == s.input))) {
                 self.wake(id);
@@ -2998,11 +2999,6 @@ impl App {
     }
 }
 
-/// Does somebody need the bar, so that it must not step back for a window? One called back from hiding was asked for.
-fn wanted_now(open: bool, held: bool, woken: bool, called_back: bool) -> bool {
-    open || held || woken || called_back
-}
-
 /// Whether BirdBar should step aside for a game.
 /// While already stepped aside, keep hands off as long as a native Windows shell overlay (Start
 /// menu, Search, Task View) holds foreground focus so a second `Win` press closes the native menu
@@ -3084,13 +3080,6 @@ mod tests {
         assert_eq!(request_check(all, Scope::Heat, || unreachable!()), all);
     }
 
-    #[test]
-    fn a_bar_that_was_called_back_does_not_step_back() {
-        assert!(!wanted_now(false, false, false, false));
-        for (open, held, woken, called) in [(true, false, false, false), (false, true, false, false), (false, false, true, false), (false, false, false, true)] {
-            assert!(wanted_now(open, held, woken, called));
-        }
-    }
     #[test]
     fn step_aside_survives_native_start_menu_until_focus_leaves() {
         // Enter game mode when a fullscreen game covers a screen.

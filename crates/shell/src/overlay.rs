@@ -131,6 +131,13 @@ fn watched(side: Side, tucked: bool, ghosts: &[Island]) -> bool {
     ghosts.iter().any(|&i| shows(side, tucked, i))
 }
 
+/// Is enough of what stands at `r` over the window, both as `left, top, right, bottom` on the desktop?
+fn lies_under(window: (i32, i32, i32, i32), r: (i32, i32, i32, i32)) -> bool {
+    // Less than that is not worth stepping back for.
+    const SHARE: f32 = 0.34;
+    window.1 < r.3 && window.3 > r.1 && smooth_core::layout::spared((r.0, r.2), (window.0, window.2)).0 >= SHARE
+}
+
 /// What decides whether the island is there. It has its own say, apart from the rest of the bar.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Isle {
@@ -1076,18 +1083,19 @@ impl Overlay {
         }
         changed
     }
-    /// Let what lies over the window in use step back, so that this window can be read and clicked. `window`: where that is, from
-    /// left to right on the desktop; `None` when nothing has to. `news`: the pill has something to say. `at`: the pointer.
-    pub fn yield_to(&mut self, st: &State, motion: Motion, window: Option<(i32, i32)>, news: bool, at: (i32, i32)) {
+    /// Let what lies over the window in use step back, so that this window can be read and clicked. `window`: where that is on
+    /// the desktop; `None` when nothing has to. `news`: the pill has something to say. `at`: the pointer.
+    pub fn yield_to(&mut self, st: &State, motion: Motion, window: Option<(i32, i32, i32, i32)>, news: bool, at: (i32, i32)) {
         const BACK: f32 = 0.28;
         // Under the pointer hardly anything stays, or one could not see what one clicks.
         const ASIDE: f32 = 0.10;
-        // Less than that is not worth it.
-        const SHARE: f32 = 0.34;
-        let over = |r: Rect| window.is_some_and(|w| smooth_core::layout::spared(self.ends(r), w).0 >= SHARE);
+        let over = |r: Rect| {
+            let ((left, right), r) = (self.ends(r), px(r, self.scale));
+            window.is_some_and(|w| lies_under(w, (left, self.m.y + r.y as i32, right, self.m.y + r.bottom() as i32)))
+        };
         let resting = self.bar.iter().filter(|b| matches!(b.1.what, What::Island(_)) && !(news && b.0 == Island::Pill));
         let ghosts: Vec<Island> = resting.filter(|b| over(b.1.rect)).map(|b| b.0).collect();
-        let behind = window.unwrap_or_default();
+        let behind = window.map_or((0, 0), |w| (w.0, w.2));
         if (&ghosts, behind) != (&self.ghosts, self.behind) {
             (self.ghosts, self.behind) = (ghosts, behind);
             self.mask(st);
@@ -1388,6 +1396,15 @@ mod tests {
         assert!(!watched(Side::Pill, false, &[Island::Apps]), "nobody sees what is hidden");
         assert!(!watched(Side::Pill, true, &pill));
         assert!(!watched(Side::Here, false, &[]));
+    }
+    #[test]
+    fn each_island_steps_back_only_for_a_window_that_lies_under_it() {
+        let island = (800, 8, 1120, 48);
+        let pill = |window| lies_under(window, island);
+        assert!(pill((0, 0, 1920, 1080)), "a maximised window");
+        assert!(pill((0, 0, 1920, 540)), "one that stops far above the bar");
+        assert!(!pill((0, 200, 1920, 1080)), "one that begins below the island");
+        assert!(!pill((0, 0, 900, 1080)), "too little of the island is over it");
     }
     #[test]
     fn input_window_is_shown_only_when_needed() {

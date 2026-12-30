@@ -462,10 +462,7 @@ fn rows(l: &mut List, p: Page) {
             if cfg.bar.hide == Hide::Never {
                 l.toggle(tr("Keep space for the bar"), tr("Maximised windows end above it"), cfg.bar.reserve_space, |c| c.bar.reserve_space ^= true);
             }
-            // A bar that hides is never over a window; only an island that stays can be.
-            if cfg.bar.hide == Hide::Never || cfg.bar.floats_home() && cfg.bar.island_stays {
-                l.toggle(tr("Dim over windows"), tr("See-through over your window. Clicks pass, a double click brings it back"), cfg.bar.dim, |c| c.bar.dim ^= true);
-            }
+            l.toggle(tr("Dim over windows"), tr("See-through over your window. Clicks pass, a double click brings it back"), cfg.bar.dim, |c| c.bar.dim ^= true);
             l.toggle(tr("Floating panels"), tr("Open panels without moving the icons on the bar"), cfg.bar.floating_panels, |c| c.bar.floating_panels ^= true);
             if cfg.bar.floats_home() {
                 l.section(tr("Island"));
