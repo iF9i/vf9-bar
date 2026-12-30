@@ -29,6 +29,9 @@ VF9 Bar **نسخة معدّلة** من [Smooth](https://github.com/fursonek/smoo
 
 ## وش عدّلنا (2026-12-30)
 
+**في 1.8.2 (إصلاح)**
+- الضغط مرتين على الجزيرة الشفافة فوق نافذة مكبّرة ما عاد يصغّر النافذة.
+
 **في 1.8.1 (إصلاحات الجزيرة)**
 - الجزيرة المعتّمة ترجع بالضغط مرتين حتى لو الشريط اللي تحت مخفي.
 - الجزيرة تتعتّم فوق أي نافذة تحتها، مو بس النافذة الواصلة لأسفل الشاشة.
@@ -98,6 +101,8 @@ Weather and town search by [Open-Meteo](https://open-meteo.com/) (CC BY 4.0). Li
 Changed on 2026-12-28: added Umm al-Qura prayer times, app groups, a town step in the welcome screen and a custom accent
 colour; the pill now stays in the middle of the screen; new name, logo and program identity; fonts renamed; upstream's changelog, pictures and release workflows removed.
 In 1.3.1: sandboxed programs can no longer put made-up icons or notifications on the bar.
+
+In 1.8.2: double-clicking a see-through island over a maximised window no longer restores the window.
 
 In 1.8.1: a dimmed island takes the double click even while the bar is hidden; it steps back over any window under it; calling
 it at the top edge shows the same soft light as the bar; the games setting says what it does.
