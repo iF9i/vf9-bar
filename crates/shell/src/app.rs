@@ -518,7 +518,7 @@ impl App {
     fn window_under(&self, s: &Overlay) -> Option<(i32, i32)> {
         let id = s.m.id;
         let open = self.shown.panel.as_ref().is_some_and(|p| p.monitor == id) || self.shown.menu.as_ref().is_some_and(|p| p.monitor == id);
-        let busy = open || !matches!(self.grab, crate::input::Grab::None) || self.woken.is_some_and(|w| w.0 == id);
+        let busy = wanted_now(open, !matches!(self.grab, crate::input::Grab::None), self.woken.is_some_and(|w| w.0 == id), self.revealed == Some(id));
         self.under.filter(|u| self.st.cfg.bar.dim && u.0 == id && !busy).map(|u| u.1)
     }
     /// Clicks that go through the bar are not ours, so nobody tells us about them. Two in a row call the bar back.
@@ -2998,6 +2998,11 @@ impl App {
     }
 }
 
+/// Does somebody need the bar, so that it must not step back for a window? One called back from hiding was asked for.
+fn wanted_now(open: bool, held: bool, woken: bool, called_back: bool) -> bool {
+    open || held || woken || called_back
+}
+
 /// Whether BirdBar should step aside for a game.
 /// While already stepped aside, keep hands off as long as a native Windows shell overlay (Start
 /// menu, Search, Task View) holds foreground focus so a second `Win` press closes the native menu
@@ -3079,6 +3084,13 @@ mod tests {
         assert_eq!(request_check(all, Scope::Heat, || unreachable!()), all);
     }
 
+    #[test]
+    fn a_bar_that_was_called_back_does_not_step_back() {
+        assert!(!wanted_now(false, false, false, false));
+        for (open, held, woken, called) in [(true, false, false, false), (false, true, false, false), (false, false, true, false), (false, false, false, true)] {
+            assert!(wanted_now(open, held, woken, called));
+        }
+    }
     #[test]
     fn step_aside_survives_native_start_menu_until_focus_leaves() {
         // Enter game mode when a fullscreen game covers a screen.

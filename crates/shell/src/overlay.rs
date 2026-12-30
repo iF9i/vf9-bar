@@ -126,6 +126,11 @@ fn shows(side: Side, tucked: bool, i: Island) -> bool {
     side.shows(i) && !(tucked && i == Island::Pill)
 }
 
+/// Is something dimmed there to be seen, and so to be clicked twice? The island can be, while the rest is hidden.
+fn watched(side: Side, tucked: bool, ghosts: &[Island]) -> bool {
+    ghosts.iter().any(|&i| shows(side, tucked, i))
+}
+
 /// What decides whether the island is there. It has its own say, apart from the rest of the bar.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Isle {
@@ -1103,7 +1108,7 @@ impl Overlay {
         (self.m.x + r.x as i32, self.m.x + r.right() as i32)
     }
     pub fn yields(&self) -> bool {
-        self.side == Side::Here && !self.ghosts.is_empty()
+        watched(self.side, self.tucked, &self.ghosts)
     }
     /// What the pointer goes through at this point of the desktop.
     pub fn ghost_at(&self, (x, y): (i32, i32)) -> Option<Island> {
@@ -1115,7 +1120,7 @@ impl Overlay {
             let r = px(r, self.scale);
             (l..right).contains(&x) && (self.m.y + r.y as i32..self.m.y + r.bottom() as i32).contains(&y)
         };
-        self.bar.iter().find(|b| self.ghosts.contains(&b.0) && near(b.1.rect)).map(|b| b.0)
+        self.bar.iter().find(|b| self.ghosts.contains(&b.0) && self.shows(b.0) && near(b.1.rect)).map(|b| b.0)
     }
     /// The pointer touches the edge where the bar is hidden: answer at once.
     pub fn touched(&mut self, st: &State, motion: Motion, x: f32) {
@@ -1374,6 +1379,15 @@ mod tests {
         let video = Isle { full: true, stays: true, ..at_rest };
         assert!(!island_on(video));
         assert!(island_on(Isle { news: true, ..video }), "the volume still shows");
+    }
+    #[test]
+    fn a_dimmed_island_is_watched_for_the_double_click_while_the_bar_is_hidden() {
+        let pill = [Island::Pill];
+        assert!(watched(Side::Here, false, &pill));
+        assert!(watched(Side::Pill, false, &pill), "the island that stays is dimmed too");
+        assert!(!watched(Side::Pill, false, &[Island::Apps]), "nobody sees what is hidden");
+        assert!(!watched(Side::Pill, true, &pill));
+        assert!(!watched(Side::Here, false, &[]));
     }
     #[test]
     fn input_window_is_shown_only_when_needed() {
