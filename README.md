@@ -27,7 +27,13 @@ VF9 Bar **نسخة معدّلة** من [Smooth](https://github.com/fursonek/smoo
 - الخطوط: Montserrat وAlexandria لأصحابها، برخصة SIL OFL.
 - مكتبات البرمجة ورخصها: [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt).
 
-## وش عدّلنا (2026-12-29)
+## وش عدّلنا (2026-12-30)
+
+**في 1.8.1 (إصلاحات الجزيرة)**
+- الجزيرة المعتّمة ترجع بالضغط مرتين حتى لو الشريط اللي تحت مخفي.
+- الجزيرة تتعتّم فوق أي نافذة تحتها، مو بس النافذة الواصلة لأسفل الشاشة.
+- ضوء خفيف أعلى الشاشة لما تستدعي الجزيرة، مثل الشريط.
+- وصف «الاختفاء أثناء الألعاب» صار يقول وش يسوي بالضبط.
 
 **في 1.8.0 (الذاكرة وعلامة البداية)**
 - لوحة الذاكرة: نسبة وحجم كل برنامج، وسطر لويندوز والباقي، وتقفل البرنامج منها بعد سؤال تأكيد.
@@ -92,6 +98,9 @@ Weather and town search by [Open-Meteo](https://open-meteo.com/) (CC BY 4.0). Li
 Changed on 2026-12-28: added Umm al-Qura prayer times, app groups, a town step in the welcome screen and a custom accent
 colour; the pill now stays in the middle of the screen; new name, logo and program identity; fonts renamed; upstream's changelog, pictures and release workflows removed.
 In 1.3.1: sandboxed programs can no longer put made-up icons or notifications on the bar.
+
+In 1.8.1: a dimmed island takes the double click even while the bar is hidden; it steps back over any window under it; calling
+it at the top edge shows the same soft light as the bar; the games setting says what it does.
 
 In 1.7.0: an optional island at the top of the screen for the Home panel (off by default: Settings, Bar, Position, Home, Island on
 top, with the bar at the bottom). It shows the time and changes with music, notifications, volume and screenshots, and opens into
