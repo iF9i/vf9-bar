@@ -225,7 +225,7 @@ fn at_times(cfg: &Ai, plan: Option<&Plan>, last: Option<&Sent>, now: &Now) -> Ve
 
 /// `8:00, 13:30`, `8am`, `٨:٣٠ ص`: minutes of the day. `None` if a part of it is no time.
 pub fn times(text: &str) -> Option<Vec<i64>> {
-    let text = crate::arabic::digits(text).to_lowercase();
+    let text = crate::search::plain(text);
     let mut v = text.split([',', ';']).map(str::trim).filter(|p| !p.is_empty()).map(|p| minute(p).filter(|m| *m < 1440)).collect::<Option<Vec<_>>>()?;
     v.sort_unstable();
     v.dedup();
@@ -233,7 +233,7 @@ pub fn times(text: &str) -> Option<Vec<i64>> {
 }
 /// `8:00-24:00`: from and to.
 pub fn hours(text: &str) -> Option<(i64, i64)> {
-    let text = crate::arabic::digits(text).to_lowercase().replace(['–', '—'], "-");
+    let text = crate::search::plain(text).replace(['–', '—'], "-");
     let (a, b) = text.split_once('-')?;
     Some((minute(a.trim())?, minute(b.trim())?))
 }
@@ -270,7 +270,7 @@ mod tests {
         Now { utc, local: utc + NIGHT, to_utc: &to_utc }
     }
     fn win(used: f32, resets_at: i64, length: i64) -> Window {
-        Window { label: String::new(), used, resets_at, length }
+        Window { label: String::new(), used, resets_at, length, worth: None }
     }
     fn plan(five: (f32, i64), week: f32, seen: i64) -> Plan {
         Plan { id: "claude".into(), seen, windows: vec![win(five.0, five.1, 5 * HOUR), win(week, at(0, 0) + 3 * DAY, 7 * DAY)], ..Default::default() }

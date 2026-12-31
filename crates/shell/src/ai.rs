@@ -1,24 +1,23 @@
 //! AI usage: whom to ask and when, what to tell about it, and starting the five hours of an account. What the answers mean and whether
 //! something may be sent is decided in `core/usage.rs` and `core/warmup.rs`; asking is done by `platform/ai.rs`, on threads of its own.
-use crate::app::{file, App, Tick};
+use crate::app::{file, App};
 use crate::jobs::Msg;
 use crate::state::*;
-use crate::views::bar::limit;
-use crate::views::{topic, widgets::window_name};
-use smooth_core::config::{Ai, Island, Seat, Warm};
+use crate::views::topic;
+use smooth_core::config::{Ai, Warm};
 use smooth_core::date::minutes;
-use smooth_core::i18n::{span, tr};
+use smooth_core::i18n::tr;
 use smooth_core::store;
-use smooth_core::usage::{self, Plan, Reading, Reset, Service, Trouble, Turn, YOUNG};
+use smooth_core::usage::{self, Plan, Reading, Reset, Service, Trouble, YOUNG};
 use smooth_core::warmup::{self, Hold, Log, Now, Sent, Verdict, ACCOUNTS};
 use smooth_platform as os;
 use smooth_platform::util::{local_now, now, to_local, to_utc};
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 #[derive(Clone, Copy, Default, PartialEq)]
-enum View {
+pub(crate) enum View {
     #[default]
     Hidden,
     Bar,
@@ -29,7 +28,7 @@ enum View {
 #[derive(Default)]
 pub struct Known {
     pub readings: BTreeMap<Service, Reading>,
-    view: View,
+    pub(crate) view: View,
     /// Accounts in service order.
     pub accounts: Vec<Plan>,
     /// The last message to each account.
@@ -39,9 +38,10 @@ pub struct Known {
     /// When the next one goes out by itself.
     pub next: BTreeMap<String, i64>,
     /// These were asked for by hand and wait for fresh numbers, or for the answer.
-    by_hand: BTreeSet<String>,
-    /// How far each limit was used at the last look.
-    was: HashMap<(String, String, i64), f32>,
+    pub(crate) by_hand: BTreeSet<String>,
+    pub files: Vec<Plan>,
+    pub request: u64,
+    pub refreshing: bool,
     /// One attempt to use a saved reset has one number, however often it has to be repeated.
     attempt: Option<String>,
     pub resetting: bool,
@@ -59,165 +59,45 @@ impl Known {
         self.log = log;
         true
     }
-    fn cancel_disabled(&mut self, cfg: &Ai) {
+    pub(crate) fn cancel_disabled(&mut self, cfg: &Ai) {
         self.by_hand.retain(|id| service(id).is_some_and(|s| enabled(cfg, id, s)));
     }
     pub fn plan(&self, account: &str) -> Option<&Plan> {
-        self.accounts.iter().find(|p| p.id == account)
+        self.readings.get(&service(account)?)?.plans.iter().find(|p| p.id == account)
     }
     pub fn gather(&mut self) {
-        self.accounts = self.readings.values().flat_map(|r| r.plans.iter().cloned()).collect();
+        let live = self.readings.values().flat_map(|r| r.plans.iter().cloned());
+        self.accounts = usage::in_order(usage::merge(live.chain(self.files.iter().cloned()).collect()));
+        if !self.readings.values().any(|r| r.busy) {
+            self.refreshing = false;
+        }
     }
 }
-fn service(account: &str) -> Option<Service> {
+pub(crate) fn service(account: &str) -> Option<Service> {
     ACCOUNTS.iter().find(|a| a.0 == account).map(|a| a.1)
 }
 fn enabled(cfg: &Ai, account: &str, s: Service) -> bool {
-    cfg.warm(account) != Warm::Off && !cfg.off.contains(&s)
+    cfg.warm(account) != Warm::Off && cfg.asks(s)
 }
 fn log_file() -> PathBuf {
     file("warmup.json")
 }
 
 impl App {
-    /// Can anybody see the numbers?
-    fn ai_view(&self) -> View {
-        let settings = self.screens.iter().filter_map(|s| s.surface(crate::overlay::Slot::Sheet)).any(|s| s.page.out.topics & topic::AI != 0);
-        if settings || self.widgets().contains(&Island::Ai) {
-            View::Panel
-        } else if self.on_bar(Island::Ai) {
-            View::Bar
-        } else {
-            View::Hidden
-        }
-    }
-    /// Called with every repaint: begin when the numbers come into sight, and stop when nobody needs them.
-    pub fn ai_demand(&mut self) {
-        let waiting = self.waiting(Tick::Ai);
-        let view = self.ai_view();
-        let was = std::mem::replace(&mut self.st.ai.view, view);
-        if view != View::Hidden {
-            if was == View::Hidden || view == View::Panel && was != view {
-                self.ai_look(YOUNG);
-            } else if !waiting {
-                self.after(Tick::Ai, 0);
-            }
-        } else if waiting && !self.st.cfg.ai.warm.values().any(|w| matches!(w, Warm::AfterReset | Warm::AtTimes)) {
-            self.cancel(Tick::Ai);
-        }
-    }
-    /// Somebody wants to look at them now.
-    pub fn ai_look(&mut self, older_than: i64) {
-        let t = now();
-        for s in Service::ALL.iter().copied() {
-            if !self.st.cfg.ai.off.contains(&s) && self.st.ai.readings.get(&s).is_none_or(|r| t - r.tried > older_than) {
-                self.ai_read(s);
-            }
-        }
-        self.after(Tick::Ai, 0);
-    }
-    /// Ask one service, on a thread of its own, unless that is being done.
-    fn ai_read(&mut self, s: Service) {
-        let r = self.st.ai.readings.entry(s).or_default();
-        if std::mem::replace(&mut r.busy, true) {
-            return;
-        }
-        self.dirty |= topic::AI;
-        let link = self.link.clone();
-        if !os::util::thread("ai", move || link.send(Msg::Ai(s, os::ai::read(s)))) {
-            self.link.send(Msg::Ai(s, Err(Trouble::Unreadable)));
-        }
-    }
-    /// See to whatever is due, and find out when something is due next.
-    pub fn ai_tick(&mut self) {
-        let t = now();
-        let mut next = t + 6 * 3600;
-        if self.st.ai.view != View::Hidden {
-            for &s in Service::ALL {
-                if self.st.cfg.ai.off.contains(&s) {
-                    continue;
-                }
-                match self.st.ai.readings.get(&s) {
-                    Some(r) if r.busy => {}
-                    Some(r) if r.due() > t => next = next.min(r.due()),
-                    _ => self.ai_read(s),
-                }
-            }
-        }
-        next = next.min(self.warm_tick(t));
-        self.later(Tick::Ai, (next - t).max(1) as u64 * 1000);
-    }
-
-    /// An answer has arrived.
-    pub fn ai_answer(&mut self, s: Service, r: Result<Vec<Plan>, Trouble>) {
-        if self.st.cfg.ai.off.contains(&s) {
-            // Switched off in the meantime.
-            self.st.ai.readings.remove(&s);
-            return self.ai_gathered();
-        }
-        self.st.ai.readings.entry(s).or_default().take(r, now());
-        self.ai_gathered();
-        for account in self.st.ai.by_hand.iter().filter(|a| service(a) == Some(s)).cloned().collect::<Vec<_>>() {
-            self.warm_by_hand(account);
-        }
-        self.after(Tick::Ai, 0);
-    }
-    fn ai_gathered(&mut self) {
-        self.st.ai.gather();
-        self.dirty |= topic::AI;
-        self.ai_news();
-    }
-    /// Say when a limit is nearly used up, and when it is back.
-    fn ai_news(&mut self) {
-        let t = now();
-        let seats = usage::seats(&self.st.cfg.ai, &self.st.ai.accounts);
-        let mut news = vec![];
-        let known = &mut self.st.ai;
-        for (p, seat) in known.accounts.iter().zip(seats) {
-            for w in &p.windows {
-                let is = w.current(t);
-                let was = known.was.insert((p.id.clone(), w.label.clone(), w.length), is.used);
-                if let Some(turn) = was.and_then(|was| usage::turn(was, is.used)).filter(|_| seat != Seat::Hidden) {
-                    news.push((p.name.clone(), turn, is));
-                }
-            }
-        }
-        if !self.st.cfg.ai.warn || self.quiet() || self.game {
-            return;
-        }
-        for (name, turn, w) in news {
-            let what = window_name(&w);
-            let left = limit(&self.st.cfg.ai, w.used);
-            match turn {
-                Turn::NearlyOut if w.resets_at > t => {
-                    self.say(&format!("{name}: {}", tr("limit nearly used up")), &format!("{what}: {left}, {}", tr("resets in {}").replace("{}", &span(w.resets_at - t))))
-                }
-                Turn::NearlyOut => self.say(&format!("{name}: {}", tr("limit nearly used up")), &format!("{what}: {left}")),
-                Turn::Fresh => self.say(&format!("{name}: {}", tr("limit is back")), &what),
-            }
-        }
-    }
-    /// The settings are different now.
-    pub fn ai_changed(&mut self) {
-        self.st.ai.cancel_disabled(&self.st.cfg.ai);
-        self.st.ai.readings.retain(|s, r| r.busy || !self.st.cfg.ai.off.contains(s));
-        self.st.ai.gather();
-        self.st.ai.next.clear();
-        self.later(Tick::Ai, 0);
-    }
-
     // Saved resets of Codex.
 
     pub fn use_reset(&mut self) {
         // The same number again after an attempt nobody knows the end of, so that it can never cost two.
         let new = || format!("{:08x}-{:04x}-4{:03x}-a{:03x}-{:012x}", random() as u32, random() as u16, random() & 0xfff, random() & 0xfff, random() & 0xffff_ffff_ffff);
-        if self.run.hands_off || std::mem::replace(&mut self.st.ai.resetting, true) {
+        if self.run.hands_off || !self.st.cfg.ai.asks(Service::Codex) || std::mem::replace(&mut self.st.ai.resetting, true) {
             return;
         }
         let attempt = self.st.ai.attempt.get_or_insert_with(new).clone();
-        self.dirty |= topic::AI;
+        self.dirty |= topic::LIMITS;
         let link = self.link.clone();
-        os::util::thread("ai", move || link.send(Msg::AiReset(os::ai::reset(&attempt))));
+        if !os::util::try_thread("ai", move || link.send(Msg::AiReset(os::ai::reset(&attempt)))) {
+            self.reset_used(None);
+        }
     }
     pub fn reset_used(&mut self, r: Option<Reset>) {
         self.st.ai.resetting = false;
@@ -232,19 +112,19 @@ impl App {
             None => self.say(tr("That did not work"), name),
         }
         self.ai_read(Service::Codex);
-        self.dirty |= topic::AI;
+        self.dirty |= topic::LIMITS;
     }
 
     // Starting the five hours.
 
     /// Sends what is due by itself. Returns when to look again.
-    fn warm_tick(&mut self, t: i64) -> i64 {
+    pub(crate) fn warm_tick(&mut self, t: i64) -> i64 {
         let mut first = i64::MAX;
         let clock = Now { utc: t, local: to_local(t), to_utc: &to_utc };
         for (account, s) in ACCOUNTS {
             let reading = self.st.ai.readings.get(&s);
             // Automatic checks must not cost anybody anything.
-            if self.run.hands_off || self.st.cfg.ai.off.contains(&s) || reading.is_some_and(|r| r.busy) {
+            if self.run.hands_off || !self.st.cfg.ai.asks(s) || reading.is_some_and(|r| r.busy || r.trouble == Some(Trouble::Spent)) {
                 continue;
             }
             let plan = self.st.ai.plan(account);
@@ -266,7 +146,7 @@ impl App {
                 },
                 Verdict::Wait(w) => {
                     if self.st.ai.next.insert(account.into(), w) != Some(w) {
-                        self.dirty |= topic::AI;
+                        self.dirty |= topic::LIMITS;
                     }
                     w
                 }
@@ -285,9 +165,10 @@ impl App {
         }
         self.st.ai.sending.insert(account.into());
         self.st.ai.readings.entry(s).or_default().busy = true;
-        self.dirty |= topic::AI;
+        self.dirty |= topic::LIMITS;
         let (link, account) = (self.link.clone(), account.to_string());
-        os::util::thread("ai", move || {
+        let failed = account.clone();
+        if !os::util::try_thread("ai", move || {
             let answered = os::ai::warm_up(&account);
             let mut looks = vec![];
             // The service takes a moment to count it.
@@ -299,7 +180,9 @@ impl App {
                 }
             }
             link.send(Msg::Warmed(account, answered, looks));
-        });
+        }) {
+            self.warmed(failed, false, vec![Err(Trouble::Unreadable)]);
+        }
     }
     pub fn warmed(&mut self, account: String, answered: bool, mut looks: Vec<Result<Vec<Plan>, Trouble>>) {
         let until = until(&account, &looks);
@@ -368,12 +251,12 @@ impl State {
     pub fn moment(&self, utc: i64) -> String {
         let t = to_local(utc);
         let day = smooth_core::date::Date::of(t);
-        let clock = smooth_core::i18n::whole(self.clock(minutes(t)));
+        let clock = self.clock(minutes(t));
         match day.days() - smooth_core::date::Date::of(local_now()).days() {
             0 => clock,
             // Later than that the name of the day could be this week's.
             1..=6 => format!("{} {clock}", smooth_core::i18n::weekday_short(day.weekday())),
-            _ => format!("{}, {clock}", smooth_core::i18n::day_month(day)),
+            _ => format!("{}, {clock}", self.long_date(day)),
         }
     }
     /// Why nothing is sent to an account, in words.
@@ -414,7 +297,7 @@ mod tests {
             cfg.warm.insert(id.into(), Warm::ByHand);
             k.by_hand.insert(id.into());
         }
-        cfg.off.push(Service::Claude);
+        cfg.claude = false;
         cfg.warm.insert("codex".into(), Warm::Off);
         k.cancel_disabled(&cfg);
         assert_eq!(k.by_hand, ["antigravity".to_string()].into());

@@ -33,6 +33,7 @@ impl App {
             }
             *v = PlayerVolume { id: v.id + 1, ..Default::default() };
             self.cancel(Tick::PlayerVolume);
+            self.dirty |= topic::MEDIA;
         }
     }
 
@@ -101,28 +102,32 @@ impl App {
         if !self.playlists_open() || self.st.music.songs.is_none() {
             return;
         }
-        let Some((n, slot)) = self.home_at() else { return };
-        let Some((area, scroll, _)) = self.screens[n].surface(slot).and_then(|s| s.page.viewport()) else { return };
-        let m = &mut self.st.music;
-        let Some(songs) = &m.songs else { return };
-        let range = smooth_core::music::cover_range(scroll, area.h, playlists::ROW, songs.len());
-        if m.visible.as_ref() == Some(&range) {
+        let songs = playlists::songs_found(&self.st);
+        let views = self.home_at().filter_map(|(n, slot)| {
+            let (area, scroll, _) = self.screens[n].surface(slot)?.page.viewport()?;
+            Some((scroll, area.h))
+        });
+        let rows = smooth_core::music::cover_rows(views, playlists::ROW, songs.len());
+        if rows.is_empty() || self.st.music.visible.as_ref() == Some(&rows) {
             return;
         }
-        let uris = songs[range.clone()].iter().map(|s| s.uri.clone()).collect();
-        m.visible = Some(range);
+        let uris = rows.iter().map(|&i| songs[i].uri.clone()).collect();
+        let m = &mut self.st.music;
+        m.visible = Some(rows);
         m.picture_request += 1;
         let _ = self.to.spotify.send(Cmd::Covers(m.picture_request, uris));
     }
 
     pub fn playlists_open(&self) -> bool {
-        self.showing(&What::Home) && playlists::open(&self.st)
+        self.visible_panels().any(|p| matches!(p.what, What::Home | What::Player) && !self.quiet_pin(&p.what)) && playlists::open(&self.st)
     }
-    /// The screen and the surface Home is on.
-    pub fn home_at(&self) -> Option<(usize, Slot)> {
-        let Some(k) = self.st.pin(&What::Home) else { return self.front() };
-        let n = self.screens.iter().position(|s| s.m.id == self.st.pinned[k].monitor)?;
-        Some((n, Slot::Pin(self.st.pin_no(&What::Home)?)))
+    /// Home and the player share a playlist, but each has its own scroll position.
+    pub fn home_at(&self) -> impl Iterator<Item = (usize, Slot)> + '_ {
+        self.visible_panels().filter(|p| matches!(p.what, What::Home | What::Player)).filter_map(|p| {
+            let n = self.screens.iter().position(|s| s.m.id == p.monitor)?;
+            let slot = if self.st.pin(&p.what).is_some() { Slot::Pin(self.st.pin_no(&p.what)?) } else { crate::overlay::grows_here(&self.st, p).map_or(Slot::Pop, Slot::Bar) };
+            self.screens[n].surface(slot).filter(|s| s.what == p.what).map(|_| (n, slot))
+        })
     }
     /// Spotify is asked only while its playlists are on show.
     pub fn look_for_playlists(&mut self) {
@@ -135,7 +140,7 @@ impl App {
             (_, false) => m.access = Access::None,
             _ => {}
         }
-        if self.playlists_open() {
+        if self.playlists_open() && !self.st.music.watching {
             self.start_playlists(false);
         }
     }
@@ -167,6 +172,8 @@ impl App {
         let _ = self.to.spotify.send(Cmd::Songs(m.request, m.place.clone(), m.newest_first()));
     }
     pub fn browse(&mut self, place: Place) {
+        self.set_field(None);
+        self.st.drafts.remove(&Field::PlaylistSearch);
         let m = &mut self.st.music;
         (m.songs, m.failed) = (None, false);
         self.to.loader.stop_covers();
@@ -188,7 +195,7 @@ impl App {
         }
         match e {
             Event::Volume(_, actual) => {
-                if !self.showing(&What::Home) {
+                if !self.music_card() {
                     return;
                 }
                 let v = &mut self.st.music.volume;
@@ -237,7 +244,7 @@ fn playlists_ignore_late_answers() {
     let mut m = Music { watching: true, session: 2, request: 5, place: Place::Queue, ..Default::default() };
     assert!(!m.accepts(&Event::Library(1, vec![])));
     assert!(!m.accepts(&Event::Songs(3, Some(vec![]))));
-    m.visible = Some(6..17);
+    m.visible = Some((6..17).collect());
     m.picture_request = 4;
     assert!(!m.accepts(&Event::Covers(3, Default::default())));
     assert!(m.accepts(&Event::Covers(4, Default::default())));

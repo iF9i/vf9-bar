@@ -1,4 +1,4 @@
-//! BirdBar's logo in the program, the Start menu and the notification area of Windows.
+//! VF9 Bar's logo in the program, the Start menu and the notification area of Windows.
 //!
 //! The tray icon has a thread to itself: Explorer may take its time to answer.
 use crate::util::{hwnd, id};
@@ -12,9 +12,16 @@ use windows::Win32::System::LibraryLoader::*;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
-/// The one icon the build puts into the program.
-const fn number(_: Logo) -> u16 {
-    1
+/// The numbers in shell/build.rs. Windows keeps them in shortcuts.
+const fn number(logo: Logo) -> u16 {
+    match logo {
+        Logo::Clear => 101,
+        Logo::Dark => 102,
+        Logo::Blue => 103,
+        Logo::Aurora => 104,
+        Logo::Bird => 105,
+        Logo::Light => 106,
+    }
 }
 
 fn resource(kind: PCWSTR, id: u16) -> Option<&'static [u8]> {

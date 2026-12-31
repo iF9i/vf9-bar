@@ -2,10 +2,13 @@
 mod acts;
 mod ai;
 mod app;
+mod ask;
 mod autostart;
+mod claude;
 mod clips;
 mod drop;
 mod guard;
+mod helper;
 mod icons;
 mod input;
 mod jobs;
@@ -16,6 +19,7 @@ mod pick;
 mod popup;
 mod render;
 mod search;
+mod start;
 mod state;
 mod surface;
 mod take;
@@ -61,13 +65,15 @@ fn main() {
         }
         "--guard" => guard::detach(arg(1).parse().unwrap_or(0)),
         "--watch" => guard::watch(arg(1).parse().unwrap_or(0)),
-        "--restore" => taskbar::restore(),
+        "--restore" => guard::give_back(),
         "--quit" => {
+            win::dismiss();
             // Come back only when it is gone, so that whatever follows can start a new one.
             if let Some(pid) = win::call(win::Call::Quit) {
                 guard::ended(pid, Duration::from_secs(10));
             }
         }
+        "--claude-statusline" => claude::line(),
         "--version" => println!("{} {}", smooth_core::APP, env!("CARGO_PKG_VERSION")),
         "--help" | "-h" | "/?" => println!("{HELP}"),
         other => {
@@ -93,24 +99,51 @@ fn run(trial: bool) {
     if !trial {
         // A copy that did not end properly may have left the taskbar hidden.
         taskbar::give_back(PATIENCE);
+        if !how.hands_off && !guard::begin() {
+            return;
+        }
         guard::start();
+        if !how.hands_off {
+            autostart::mend();
+        }
     }
     let before = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |p| {
         let text = format!("{} {}\n{p}\n{}\n", smooth_core::APP, env!("CARGO_PKG_VERSION"), std::backtrace::Backtrace::force_capture());
         let _ = std::fs::write(util::data_dir().join("crash.txt"), text);
         before(p);
+        panicked()
     }));
-    match std::panic::catch_unwind(|| app::start(how)) {
-        Ok(Ok(())) => {}
-        Ok(Err(e)) => {
-            taskbar::give_back(PATIENCE);
-            autostart::failed(&e);
-            std::process::exit(1);
-        }
-        Err(_) => {
-            taskbar::give_back(PATIENCE);
-            std::process::exit(guard::PANIC as i32);
-        }
+    let watched = !trial && !how.hands_off;
+    let result = app::start(how);
+    if watched {
+        guard::closed();
+    }
+    if let Err(e) = result {
+        taskbar::give_back(PATIENCE);
+        failed(&e);
+        std::process::exit(1);
+    }
+}
+
+/// Ends what cannot go on, without going back up the stack: the code for that would be a third of the program.
+fn panicked() -> ! {
+    // Our own threads have names, and each does one thing. That one stops then, the rest goes on.
+    if std::thread::current().name().is_some_and(|n| n != "main") {
+        util::end_thread();
+    }
+    smooth_core::store::finish_writing();
+    taskbar::give_back(PATIENCE);
+    util::end_process(guard::PANIC)
+}
+
+fn failed(e: &windows::core::Error) {
+    use windows::core::{w, HSTRING};
+    use windows::Win32::UI::WindowsAndMessaging::*;
+    if std::env::var_os("VF9BAR_TEST").is_some() {
+        return eprintln!("{e}");
+    }
+    unsafe {
+        MessageBoxW(None, &HSTRING::from(e.message()), w!("VF9 Bar"), MB_OK | MB_ICONERROR);
     }
 }

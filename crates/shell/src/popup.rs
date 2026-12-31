@@ -26,12 +26,12 @@ impl App {
     pub fn icon_menu(&mut self, x: i32, y: i32) {
         self.popup = None;
         let there = util::monitors().into_iter().find(|m| (m.x..m.x + m.w).contains(&x) && (m.y..m.y + m.h).contains(&y));
-        let Some(mut glass) = there.and_then(|m| Overlay::bare(&self.gfx, &self.st, &m).ok()) else { return self.bring_up(What::Settings(Page::General)) };
+        let Some(mut glass) = there.and_then(|m| Overlay::bare(&self.gfx, &self.st, &m).ok()) else { return self.open(What::Settings(Page::General), None, None) };
         self.dress(&mut glass);
         let (px, py) = glass.desktop_point(x, y);
-        let shown = Shown { menu: Some(Panel::new(What::Menu(Menu::Icon), glass.m.id, rect(px, py, 0.0, 0.0))), ..Default::default() };
+        let shown = Shown { tray_only: true, menu: Some(Panel::new(What::Menu(Menu::Icon), glass.m.id, rect(px, py, 0.0, 0.0))), ..Default::default() };
         if glass.refresh(&self.st, self.motion, &shown, topic::ALL).is_err() {
-            return self.bring_up(What::Settings(Page::General));
+            return self.open(What::Settings(Page::General), None, None);
         }
         // Whoever clicks elsewhere takes the keyboard away, and that closes it.
         let window = glass.show_input();
@@ -108,7 +108,11 @@ impl App {
         let Some(act) = at.and_then(|at| p.glass.spot(Slot::Menu, at)).map(|s| s.0.act.clone()) else { return };
         self.close_popup();
         match act {
-            Act::Open(what) => self.bring_up(what),
+            Act::Open(what) => self.open(what, None, None),
+            Act::LookForUpdate => {
+                self.open(What::Update, None, None);
+                self.look_for_update();
+            }
             act => self.act(act, At { monitor: self.st.monitor, slot: Slot::Menu, from: Default::default(), x: 0.0, y: 0.0 }),
         }
     }

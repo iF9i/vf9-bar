@@ -11,10 +11,6 @@ const FILES: [&[u8]; 4] = [
 
 /// Choose the typeface with this name; empty for the one of Windows.
 pub fn choose(gfx: &Gfx, name: &str) {
-    thread_local!(static BROUGHT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
-    // Without them it still works, with an installed typeface or that of Windows.
-    if !BROUGHT.replace(true) {
-        let _ = gfx.shared.bring(&FILES);
-    }
+    let _ = gfx.shared.bring(&FILES);
     gfx.shared.set_family(name);
 }

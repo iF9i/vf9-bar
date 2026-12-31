@@ -1,5 +1,6 @@
 //! Running the command-line tools other programs bring, without anybody noticing: no window, below normal priority, in an empty folder of
 //! ours, for a limited time, and together with everything they start.
+#[cfg(not(test))]
 use crate::util::data_dir;
 use std::ffi::OsStr;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -9,13 +10,15 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{sync_channel, Receiver};
 use std::time::{Duration, Instant};
+#[cfg(test)]
+use tests::data_dir;
 use windows::Win32::Foundation::{CloseHandle, HANDLE, WAIT_OBJECT_0};
 use windows::Win32::System::Diagnostics::ToolHelp::*;
 use windows::Win32::System::JobObjects::*;
 use windows::Win32::System::Threading::*;
 
 /// More than any of them has to say.
-const MOST: u64 = 2 << 20;
+const MOST: u64 = 8 << 20;
 
 /// What would make a tool work for another account than the one it is signed in to, or send the bill to a key.
 const LEAVE_OUT: [&str; 15] = [
@@ -74,8 +77,8 @@ impl Drop for Job {
 }
 
 /// It is started standing still, so that nothing it starts can be outside of the job.
-fn start(exe: &Path, args: &[&str], stdin: Stdio) -> Option<(Child, Job)> {
-    let place = data_dir().join("empty");
+fn start(exe: &Path, args: &[&str], stdin: Stdio, dir: Option<&Path>) -> Option<(Child, Job)> {
+    let place = dir.map(Path::to_owned).unwrap_or_else(|| data_dir().join("empty"));
     std::fs::create_dir_all(&place).ok()?;
     let mut c = Command::new(exe);
     c.args(args).current_dir(place).stdin(stdin).stdout(Stdio::piped()).stderr(Stdio::piped());
@@ -125,7 +128,7 @@ pub struct Answer {
 /// Run it to its end and hear what it said. `None` if it could not be started, took too long or said too much.
 pub fn ask(exe: &Path, args: &[&str], limit: Duration) -> Option<Answer> {
     let until = Instant::now() + limit;
-    let (mut child, job) = start(exe, args, Stdio::null())?;
+    let (mut child, job) = start(exe, args, Stdio::null(), None)?;
     // Both are read while it runs, or it would wait for room in the one nobody reads.
     fn hear(from: impl Read + Send + 'static) -> std::thread::JoinHandle<Vec<u8>> {
         std::thread::spawn(move || {
@@ -154,22 +157,26 @@ pub fn run(exe: &Path, args: &[&str], limit: Duration) -> Option<String> {
 /// A tool that is spoken with, line by line. It ends when this goes.
 pub struct Talk {
     child: Child,
-    to: ChildStdin,
+    to: Option<ChildStdin>,
     lines: Receiver<String>,
     until: Instant,
     _job: Job,
 }
 impl Talk {
+    #[cfg(test)]
     pub fn start(exe: &Path, args: &[&str], limit: Duration) -> Option<Talk> {
+        Self::in_dir(exe, args, limit, None, true)
+    }
+    pub fn in_dir(exe: &Path, args: &[&str], limit: Duration, dir: Option<&Path>, interactive: bool) -> Option<Talk> {
         let until = Instant::now() + limit;
-        let (mut child, job) = start(exe, args, Stdio::piped())?;
-        let (to, out, err) = (child.stdin.take()?, child.stdout.take()?, child.stderr.take()?);
+        let (mut child, job) = start(exe, args, if interactive { Stdio::piped() } else { Stdio::null() }, dir)?;
+        let (to, out, err) = (child.stdin.take(), child.stdout.take()?, child.stderr.take()?);
         std::thread::spawn(move || std::io::copy(&mut { err }, &mut std::io::sink()));
         let (tx, lines) = sync_channel(16);
         std::thread::spawn(move || {
-            let mut from = BufReader::new(out);
+            let mut from = BufReader::new(out.take(MOST));
             let mut b = vec![];
-            while (&mut from).take(MOST).read_until(b'\n', &mut b).is_ok_and(|n| n > 0 && (n as u64) < MOST) {
+            while from.read_until(b'\n', &mut b).is_ok_and(|n| n > 0 && (n as u64) < MOST) {
                 if tx.send(String::from_utf8_lossy(&b).trim().to_string()).is_err() {
                     return;
                 }
@@ -179,10 +186,15 @@ impl Talk {
         Some(Talk { child, to, lines, until, _job: job })
     }
     pub fn say(&mut self, line: &str) -> bool {
-        self.to.write_all(format!("{line}\n").as_bytes()).and_then(|_| self.to.flush()).is_ok()
+        self.to.as_mut().is_some_and(|to| to.write_all(format!("{line}\n").as_bytes()).and_then(|_| to.flush()).is_ok())
     }
-    /// The next line, while there is time.
+    pub fn finished(&self) -> bool {
+        ended(&self.child, self.until.saturating_duration_since(Instant::now()))
+    }
     pub fn hear(&mut self) -> Option<String> {
+        if Instant::now() >= self.until {
+            return None;
+        }
         self.lines.recv_timeout(self.until.saturating_duration_since(Instant::now())).ok()
     }
 }
@@ -199,15 +211,18 @@ mod tests {
     fn cmd() -> PathBuf {
         find("cmd", &[]).unwrap()
     }
-    fn alone() -> PathBuf {
-        // Set once for all tests of this file: they share the folder.
-        static HOME: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
-        HOME.get_or_init(|| {
-            let p = std::env::temp_dir().join("vf9bar-tool-test");
-            std::env::set_var("VF9BAR_HOME", &p);
-            p
-        })
-        .clone()
+    // A process-wide VF9BAR_HOME would put unrelated tests into portable mode.
+    struct Folder(PathBuf);
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    pub(super) fn data_dir() -> PathBuf {
+        thread_local! {
+            static DIR:Folder=Folder(std::env::temp_dir().join(format!("vf9bar-tools-{}-{:?}",std::process::id(),std::thread::current().id())));
+        }
+        DIR.with(|d| d.0.clone())
     }
     #[test]
     fn finds_programs() {
@@ -240,9 +255,15 @@ mod tests {
     }
     #[test]
     fn hears_what_a_tool_says() {
-        let home = alone();
+        let home = data_dir();
+        let before = std::env::var_os("CODEX_API_KEY");
         std::env::set_var("CODEX_API_KEY", "secret");
         let a = ask(&cmd(), &["/c", "cd & echo [%CODEX_API_KEY%] & echo oh 1>&2"], SOON).unwrap();
+        if let Some(key) = before {
+            std::env::set_var("CODEX_API_KEY", key);
+        } else {
+            std::env::remove_var("CODEX_API_KEY");
+        }
         assert!(a.ok && a.out.contains(&home.join("empty").to_string_lossy().into_owned()) && a.err.contains("oh"), "{}", a.out);
         assert!(!a.out.contains("secret"));
         assert_eq!(run(&cmd(), &["/c", "echo x & exit 3"], SOON), None);
@@ -250,14 +271,12 @@ mod tests {
     }
     #[test]
     fn a_full_pipe_stops_nobody() {
-        alone();
         // Far more than a pipe holds, on both.
         let a = ask(&cmd(), &["/c", "for /l %i in (1,1,3000) do @(echo 0123456789012345678901234567890123456789 & echo 0123456789012345678901234567890123456789 1>&2)"], SOON).unwrap();
         assert!(a.out.len() > 100_000 && a.err.len() > 100_000);
     }
     #[test]
     fn whatever_takes_too_long_goes_with_all_it_started() {
-        alone();
         let t = Instant::now();
         // A child of the child would hold the pipe for ten seconds more.
         assert!(ask(&cmd(), &["/c", "cmd /c ping -n 11 127.0.0.1"], Duration::from_millis(700)).is_none());
@@ -266,7 +285,7 @@ mod tests {
     }
     #[test]
     fn scripts_get_their_words_whole() {
-        let home = alone();
+        let home = data_dir();
         let script = home.join("say.cmd");
         std::fs::create_dir_all(&home).unwrap();
         std::fs::write(&script, "@echo off\r\necho 1=%1 2=%2 3=%3\r\n").unwrap();
@@ -276,7 +295,6 @@ mod tests {
     }
     #[test]
     fn talks_line_by_line() {
-        alone();
         let sort = find("sort", &[]).unwrap();
         let mut t = Talk::start(&cmd(), &["/v:on", "/c", "set /p x= & echo got !x! & set /p y= & echo and !y!"], SOON).unwrap();
         assert!(t.say("one"));

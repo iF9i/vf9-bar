@@ -3,6 +3,8 @@
 #ifndef Exe
   #define Exe "..\target\release\vf9bar.exe"
 #endif
+; The program that reads the temperature of the processor is built next to it.
+#define Sensors ExtractFilePath(Exe) + "vf9bar-sensors.exe"
 #define Version GetVersionNumbersString(Exe)
 #define Short Copy(Version, 1, RPos(".", Version) - 1)
 
@@ -11,6 +13,8 @@ AppId={{2440D0C8-A404-4750-9BE7-142E2303C125}
 AppName=VF9 Bar
 AppVersion={#Short}
 AppPublisher=VF9
+AppPublisherURL=https://github.com/iF9i/vf9-bar
+AppSupportURL=https://github.com/iF9i/vf9-bar/issues
 VersionInfoVersion={#Version}
 DefaultDirName={autopf}\VF9 Bar
 DisableProgramGroupPage=yes
@@ -18,7 +22,7 @@ DisableDirPage=auto
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
-MinVersion=10.0.22000
+MinVersion=10.0.19041
 OutputDir=..\target\setup
 OutputBaseFilename=VF9Bar-Setup-{#Short}
 SetupIconFile=..\crates\shell\res\vf9bar.ico
@@ -38,6 +42,11 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 Name: "ar"; MessagesFile: "compiler:Languages\Arabic.isl"
 Name: "pl"; MessagesFile: "compiler:Languages\Polish.isl"
 
+[Messages]
+en.WinVersionTooLowError=VF9 Bar requires Windows 10 version 2004 (build 19041) or later.
+ar.WinVersionTooLowError=يتطلب VF9 Bar نظام Windows 10 الإصدار 2004 (النسخة 19041) أو أحدث.
+pl.WinVersionTooLowError=VF9 Bar wymaga systemu Windows 10 w wersji 2004 (kompilacja 19041) lub nowszej.
+
 [CustomMessages]
 en.Busy=VF9 Bar is still running. Close it (right-click the bar, Quit) and try again.
 ar.Busy=ما زال VF9 Bar يعمل. أغلقه (انقر بالزر الأيمن على الشريط ثم إنهاء) وحاول من جديد.
@@ -45,6 +54,14 @@ pl.Busy=VF9 Bar nadal działa. Zamknij go (prawy przycisk na pasku, Zakończ) i 
 en.DropData=Delete your VF9 Bar settings, notes and clipboard list too?
 ar.DropData=هل تريد أيضًا حذف إعدادات VF9 Bar وملاحظاتك وقائمة الحافظة؟
 pl.DropData=Usunąć też ustawienia VF9 Bar, notatki i listę schowka?
+
+en.DropHelper=Remove the processor temperature helper too? The PawnIO driver stays; uninstall it in Windows under Installed apps.
+ar.DropHelper=هل تريد أيضًا إزالة الأداة المساعدة لحرارة المعالج؟ يبقى برنامج التشغيل PawnIO، واحذفه في Windows من التطبيقات المثبتة.
+pl.DropHelper=Usunąć też program pomocniczy do temperatury procesora? Sterownik PawnIO zostaje; odinstalujesz go w Windows, w Zainstalowanych aplikacjach.
+
+en.HelperFailed=Could not remove the temperature helper. VF9 Bar is still installed.
+ar.HelperFailed=تعذرت إزالة أداة قياس الحرارة. ما زال VF9 Bar مثبتًا.
+pl.HelperFailed=Nie udało się usunąć programu do pomiaru temperatury. VF9 Bar jest nadal zainstalowany.
 
 en.Autostart=Start VF9 Bar with Windows
 ar.Autostart=تشغيل VF9 Bar مع Windows
@@ -56,9 +73,13 @@ Name: autostart; Description: "{cm:Autostart}"; Check: Fresh
 
 [Files]
 Source: "{#Exe}"; DestDir: "{app}"; DestName: "vf9bar.exe"; Flags: ignoreversion
-Source: "..\target\VF9Bar-source.zip"; DestDir: "{app}"; Flags: ignoreversion
+; Only a file to begin with. As a service it runs from a folder of its own, which it makes when somebody wants it.
+Source: "{#Sensors}"; DestDir: "{app}"; DestName: "vf9bar-sensors.exe"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE.txt"; Flags: ignoreversion
+Source: "..\THIRD-PARTY.md"; DestDir: "{app}"; DestName: "THIRD-PARTY.txt"; Flags: ignoreversion
 Source: "..\THIRD-PARTY-LICENSES.txt"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\target\VF9Bar-source.zip"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\crates\sensors\res\LGPL-2.1.txt"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\crates\shell\res\fonts\OFL-*.txt"; DestDir: "{app}\fonts"; Flags: ignoreversion
 
 [Icons]
@@ -208,8 +229,40 @@ begin
     SuppressibleMsgBox(CustomMessage('Busy'), mbError, MB_OK, IDOK);
 end;
 
+{ The service that reads the temperature of the processor. Only an administrator can take it away, so Windows asks. Without anybody there to
+  answer it stays: nothing starts it any more, and the next VF9 Bar finds it. }
+procedure RemoveHelper();
+var
+  Exe: String;
+  Code: Integer;
+  Started: Boolean;
+begin
+  Exe := ExpandConstant('{app}\vf9bar-sensors.exe');
+  if not FileExists(Exe) or not RegKeyExists(HKLM64, 'SYSTEM\CurrentControlSet\Services\VF9BarSensors') then
+    Exit;
+  if IsAdmin() then
+    Started := Exec(Exe, '--remove', '', SW_HIDE, ewWaitUntilTerminated, Code)
+  else
+  begin
+    if UninstallSilent() then
+      Exit;
+    if MsgBox(CustomMessage('DropHelper'), mbConfirmation, MB_YESNO) <> IDYES then
+      Exit;
+    Started := ShellExec('runas', Exe, '--remove', '', SW_HIDE, ewWaitUntilTerminated, Code);
+  end;
+  if not Started or (Code <> 0) then
+  begin
+    if UninstallSilent() then
+      Exit;
+    MsgBox(CustomMessage('HelperFailed'), mbError, MB_OK);
+    Abort;
+  end;
+end;
+
 procedure CurUninstallStepChanged(Step: TUninstallStep);
 begin
+  if Step = usUninstall then
+    RemoveHelper();
   if Step <> usPostUninstall then
     Exit;
   { Set by the program when "Start with Windows" is on. }
@@ -218,7 +271,10 @@ begin
   { Notes of the program to itself, and copies of what is elsewhere. }
   DeleteFile(ExpandConstant('{localappdata}\VF9 Bar\update.json'));
   DeleteFile(ExpandConstant('{localappdata}\VF9 Bar\crash.txt'));
+  DeleteFile(ExpandConstant('{localappdata}\VF9 Bar\start.txt'));
   DelTree(ExpandConstant('{localappdata}\VF9 Bar\update'), True, True, True);
+  DeleteFile(ExpandConstant('{localappdata}\VF9 Bar\helper\PawnIO_setup.exe'));
+  RemoveDir(ExpandConstant('{localappdata}\VF9 Bar\helper'));
   DelTree(ExpandConstant('{localappdata}\VF9 Bar\calendars'), True, True, True);
   if DirExists(ExpandConstant('{localappdata}\VF9 Bar')) then
     if SuppressibleMsgBox(CustomMessage('DropData'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES then

@@ -1,5 +1,17 @@
 //! The batteries of wireless devices: what is known about each, and which of them the bar shows.
+use crate::bluetooth::{Bluetooth, DeviceKind};
 use crate::config::BatteryShows;
+
+/// Milliseconds until the next reading. No timer when there is no audience.
+pub fn pace(panel: bool, island: bool, background: bool) -> Option<u64> {
+    if panel {
+        Some(15_000)
+    } else if island {
+        Some(120_000)
+    } else {
+        background.then_some(600_000)
+    }
+}
 
 /// At this level a battery is low.
 pub const LOW: u8 = 15;
@@ -66,6 +78,58 @@ pub fn once(mut all: Vec<Device>) -> Vec<Device> {
     all
 }
 
+impl From<Kind> for DeviceKind {
+    fn from(k: Kind) -> Self {
+        match k {
+            Kind::Mouse => Self::Mouse,
+            Kind::Keyboard => Self::Keyboard,
+            Kind::Headset => Self::Headphones,
+            Kind::Controller => Self::Gamepad,
+            Kind::Phone => Self::Phone,
+            Kind::Other => Self::Other,
+        }
+    }
+}
+
+/// One list for the island and alerts, and the same levels alongside the paired devices.
+/// A receiver has a single container for several peripherals, so its unit IDs must stay distinct.
+pub fn wireless(paired: &[Bluetooth], receiver: &[Device], hidden: &[String]) -> (Vec<Device>, Vec<Bluetooth>) {
+    let mut devices = paired.to_vec();
+    let mut all = receiver.to_vec();
+    for b in &mut devices {
+        let Some(level) = b.battery.filter(|_| b.connected) else { continue };
+        // Keep the GUID spelling used in 1.5 for hidden devices and dismissed alerts.
+        let id = if b.container == 0 {
+            format!("bluetooth:{}", b.name)
+        } else {
+            let n = b.container;
+            format!("bluetooth:{:08X}-{:04X}-{:04X}-{:04X}-{:012X}", n >> 96, (n >> 80) as u16, (n >> 64) as u16, (n >> 48) as u16, n & 0xffffffffffff)
+        };
+        if hidden.contains(&id) {
+            b.battery = None;
+        }
+        let kind = match b.kind {
+            DeviceKind::Mouse => Kind::Mouse,
+            DeviceKind::Keyboard => Kind::Keyboard,
+            DeviceKind::Headphones | DeviceKind::Speaker => Kind::Headset,
+            DeviceKind::Gamepad => Kind::Controller,
+            DeviceKind::Phone => Kind::Phone,
+            DeviceKind::Other => Kind::named(&b.name),
+        };
+        all.push(Device { id, level, name: b.name.clone(), kind, ..Default::default() });
+    }
+    devices.extend(receiver.iter().filter(|d| !hidden.contains(&d.id)).map(|d| Bluetooth {
+        unit: Some(d.id.clone()),
+        name: d.name.clone(),
+        kind: d.kind.into(),
+        battery: Some(d.level),
+        connected: true,
+        ..Default::default()
+    }));
+    devices.sort_by_key(|d| (!d.connected, d.name.to_lowercase()));
+    (once(all), devices)
+}
+
 /// Those that belong on the bar.
 pub fn on_bar<'a>(all: &'a [Device], shows: BatteryShows, hidden: &[String]) -> Vec<&'a Device> {
     let seen = all.iter().filter(|d| !hidden.contains(&d.id));
@@ -86,6 +150,26 @@ mod tests {
         all.iter().map(|d| d.id.clone()).collect()
     }
 
+    #[test]
+    fn quick_settings_rings_and_island_share_the_same_levels() {
+        let mouse = device("logitech:1", 15);
+        let paired = [Bluetooth { name: "Buds".into(), connected: true, container: 0x1234567890abcdef12123456789abcde, battery: Some(42), ..Default::default() }];
+        let (all, shown) = wireless(&paired, std::slice::from_ref(&mouse), &[]);
+        assert_eq!(all[0].id, "bluetooth:12345678-90AB-CDEF-1212-3456789ABCDE");
+        assert_eq!(crate::bluetooth::rings(&shown).iter().map(|r| r.1).collect::<Vec<_>>(), [42, 15]);
+        let (kept, shown) = wireless(&paired, &[mouse], &all.iter().map(|d| d.id.clone()).collect::<Vec<_>>());
+        assert_eq!(kept, all);
+        assert!(crate::bluetooth::rings(&shown).is_empty());
+        assert_eq!(shown.len(), 1);
+    }
+
+    #[test]
+    fn devices_rest_without_an_audience() {
+        assert_eq!(pace(false, false, false), None);
+        assert_eq!(pace(false, false, true), Some(600_000));
+        assert_eq!(pace(false, true, true), Some(120_000));
+        assert_eq!(pace(true, true, true), Some(15_000));
+    }
     #[test]
     fn kinds_come_from_words() {
         for (words, kind) in [

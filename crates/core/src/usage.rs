@@ -1,93 +1,19 @@
-//! How much of an AI plan is used up: what each service answers, turned into the same accounts, and when to ask again.
-//! Answers are taken as they are. What is not understood is left out, never guessed.
-use crate::config::{Ai, Number, Seat};
+//! How much of an AI plan is used up, from local files and the services’ own tools.
+use crate::config::{Ai, Number, Showing};
 use crate::date::{Date, DAY};
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-/// Each service reads the limits of the account signed in to its tool.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
-#[serde(rename_all = "kebab-case")]
-pub enum Service {
-    Claude,
-    Codex,
-    Antigravity,
-}
-impl Service {
-    pub const ALL: &'static [Service] = &[Self::Claude, Self::Codex, Self::Antigravity];
-    pub fn name(self) -> &'static str {
-        match self {
-            Service::Claude => "Claude",
-            Service::Codex => "ChatGPT Codex",
-            Service::Antigravity => "Antigravity",
-        }
-    }
-    pub fn id(self) -> &'static str {
-        match self {
-            Service::Claude => "claude",
-            Service::Codex => "codex",
-            Service::Antigravity => "antigravity",
-        }
-    }
-    pub fn plan(self, windows: Vec<Window>, seen: i64) -> Plan {
-        Plan { id: self.id().into(), name: self.name().into(), maker: self.name().into(), windows, seen, ..Default::default() }
-    }
-}
+mod asked;
+mod services;
+pub use services::*;
+mod money;
+mod orca;
+mod saved;
+pub use asked::{claude_report, codex_report, Report};
+pub use money::Money;
+pub use orca::orca;
 
-/// Why there are no numbers.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Trouble {
-    /// Its tool is not on this PC.
-    Missing,
-    SignedOut,
-    /// It gave no answer, or none that makes sense.
-    Unreadable,
-}
-
-/// What is known about one service.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Reading {
-    /// The last good ones, also after a later attempt that failed.
-    pub plans: Vec<Plan>,
-    /// The last attempt, and how many have failed in a row.
-    pub tried: i64,
-    pub failed: u32,
-    pub trouble: Option<Trouble>,
-    pub busy: bool,
-}
-/// How often to ask while the numbers can be seen.
-const EVERY: i64 = 600;
-/// Numbers younger than this are good enough for a panel that has just been opened.
-pub const YOUNG: i64 = 60;
-impl Reading {
-    pub fn take(&mut self, r: Result<Vec<Plan>, Trouble>, now: i64) {
-        (self.busy, self.tried) = (false, now);
-        match r {
-            Ok(p) => (self.plans, self.failed, self.trouble) = (p, 0, None),
-            Err(t) => {
-                self.failed += 1;
-                self.trouble = Some(t);
-            }
-        }
-    }
-    /// One account may have disappeared even though the others answered.
-    pub fn retry(&self, account: &str) -> Option<i64> {
-        (self.failed > 0 || !self.plans.iter().any(|p| p.id == account)).then(|| self.due())
-    }
-    /// When to ask again: every ten minutes, a minute after a limit has started over, and ever less often while it fails.
-    pub fn due(&self) -> i64 {
-        if self.failed > 0 {
-            return self.tried + (120i64 << (self.failed - 1).min(5)).min(3600);
-        }
-        if self.tried == 0 {
-            return 0;
-        }
-        let resets = self.plans.iter().flat_map(|p| &p.windows).map(|w| w.resets_at + 60).filter(|t| *t > self.tried).min();
-        resets.unwrap_or(i64::MAX).min(self.tried + EVERY)
-    }
-}
-
-#[derive(Clone, Debug, PartialEq)]
 pub struct Window {
     /// What is limited, when it is not simply everything: a model, a feature.
     pub label: String,
@@ -96,24 +22,26 @@ pub struct Window {
     /// Unix seconds; 0 when nobody said.
     pub resets_at: i64,
     pub length: i64,
+    /// What all of it is worth, where the limit is on spending.
+    pub worth: Option<Money>,
 }
 
 /// One account somewhere.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Plan {
-    /// Stays the same when the display name changes.
+    /// Stays the same from one reading to the next, whoever did the reading.
     pub id: String,
     pub name: String,
     /// Whose service it is; may be the same as the name.
     pub maker: String,
     pub windows: Vec<Window>,
+    /// What is left to spend, where one pays by use.
+    pub balance: Option<Money>,
     /// When the numbers were written, Unix seconds.
     pub seen: i64,
     /// How often a limit can still be reset by hand.
     pub spare: u32,
-    /// What it is called where it is sold: `Pro 5x`.
     pub plan: String,
-    /// What is left to pay with, as money or a number.
     pub credits: String,
 }
 
@@ -156,6 +84,10 @@ impl Window {
         let empty = ((100.0 - self.used) * gone as f32 / self.used) as i64;
         (empty < left).then_some(empty.max(0))
     }
+    /// A share of it, 0–1, in money.
+    pub fn money(&self, share: f32) -> Option<Money> {
+        self.worth.as_ref().map(|w| Money { amount: w.amount * share as f64, unit: w.unit.clone() })
+    }
 }
 
 impl Plan {
@@ -171,25 +103,20 @@ impl Plan {
             Number::Week => from.min_by_key(|w| (w.length - 7 * DAY).abs()),
         }
     }
-}
-
-/// The app that lends its icon to a service, out of (id, name). Only the service's own: "Codex Switcher" is not Codex.
-pub fn app<'a>(maker: &str, mut apps: impl Iterator<Item = (&'a str, &'a str)> + Clone) -> Option<&'a str> {
-    // Windows lists the packaged app as ChatGPT.
-    if maker == Service::Codex.name() || maker == "Codex" {
-        let packaged = apps.clone().find(|(id, _)| id.starts_with("OpenAI.Codex_"));
-        return packaged.or_else(|| apps.find(|(_, name)| name.eq_ignore_ascii_case("Codex") || name.eq_ignore_ascii_case(Service::Codex.name()))).map(|(id, _)| id);
+    /// What the bar shows of it: that number, or the session and the week. Nothing if there is only a balance.
+    pub fn shown(&self, cfg: &Ai, now: i64) -> Vec<Window> {
+        let which: &[Number] = if cfg.both { &[Number::Session, Number::Week] } else { &[cfg.number] };
+        let mut all: Vec<_> = which.iter().filter_map(|n| self.main(*n, now)).collect();
+        all.dedup();
+        all
     }
-    let wanted = maker.to_lowercase();
-    let own = |name: &str| name.to_lowercase().strip_prefix(&wanted).is_some_and(|rest| rest.is_empty() || rest.starts_with(" ("));
-    apps.find(|(_, name)| !wanted.is_empty() && own(name)).map(|(id, _)| id)
 }
 
 /// How many accounts fit on the bar.
 pub const BAR_ACCOUNTS: usize = 3;
 
 /// By default the first account of each service is on the bar.
-pub fn seats(cfg: &Ai, plans: &[Plan]) -> Vec<Seat> {
+pub fn seats(cfg: &Ai, plans: &[Plan]) -> Vec<Showing> {
     let mut makers: Vec<&str> = vec![];
     let mut on_bar = 0;
     plans
@@ -199,11 +126,11 @@ pub fn seats(cfg: &Ai, plans: &[Plan]) -> Vec<Seat> {
             if first {
                 makers.push(&p.maker);
             }
-            let seat = cfg.accounts.get(&p.id).copied().unwrap_or(if first && makers.len() <= BAR_ACCOUNTS { Seat::Bar } else { Seat::Panel });
-            if seat == Seat::Bar {
+            let seat = cfg.accounts.get(&p.id).copied().unwrap_or(if first && makers.len() <= BAR_ACCOUNTS { Showing::Bar } else { Showing::Panel });
+            if seat == Showing::Bar {
                 on_bar += 1;
                 if on_bar > BAR_ACCOUNTS {
-                    return Seat::Panel;
+                    return Showing::Panel;
                 }
             }
             seat
@@ -211,9 +138,73 @@ pub fn seats(cfg: &Ai, plans: &[Plan]) -> Vec<Seat> {
         .collect()
 }
 
-fn num(v: &Value, key: &str) -> Option<f64> {
-    let x = v.get(key)?;
-    x.as_f64().or_else(|| x.as_str()?.parse().ok())
+/// The same account can be read in more than one way: keep the newest numbers, in the order of first sight. When a limit starts over is
+/// as true as before if only an older reading says it.
+pub fn merge(all: Vec<Plan>) -> Vec<Plan> {
+    let mut out: Vec<Plan> = vec![];
+    for mut p in all {
+        match p.id.as_str() {
+            "antigravity:gemini" => p.id = "antigravity".into(),
+            "antigravity:3p" => p.id = OTHERS.into(),
+            _ => {}
+        }
+        match out.iter_mut().find(|o| o.id == p.id) {
+            Some(o) => {
+                let old = if p.seen > o.seen { std::mem::replace(o, p) } else { p };
+                // A newer status line can omit the subscription, credits and balance.
+                if o.id == "codex" && old.name == Service::Codex.name() {
+                    o.name = old.name;
+                    o.maker = old.maker;
+                    o.spare = old.spare;
+                }
+                if o.plan.is_empty() {
+                    o.plan = old.plan;
+                }
+                if o.credits.is_empty() {
+                    o.credits = old.credits;
+                }
+                if o.balance.is_none() {
+                    o.balance = old.balance;
+                }
+                for w in o.windows.iter_mut().filter(|w| w.resets_at == 0) {
+                    let same = old.windows.iter().find(|x| x.label == w.label && x.length == w.length && x.resets_at > o.seen);
+                    w.resets_at = same.map_or(0, |x| x.resets_at);
+                }
+            }
+            None => out.push(p),
+        }
+    }
+    out
+}
+
+/// Claude and Codex first, accounts of one service together, and otherwise the way they were found.
+pub fn in_order(mut all: Vec<Plan>) -> Vec<Plan> {
+    // Keep the file source distinguishable until merge has taken the live reset count.
+    for p in &mut all {
+        if p.maker == "Codex" {
+            p.maker = Service::Codex.name().into();
+            if p.name == "Codex" {
+                p.name = p.maker.clone();
+            }
+        }
+    }
+    let makers: Vec<String> = all.iter().map(|p| p.maker.clone()).collect();
+    all.sort_by_key(|p| match p.maker.as_str() {
+        "Claude" => 0,
+        "ChatGPT Codex" => 1,
+        "Antigravity" => 2,
+        m => 3 + makers.iter().position(|x| x == m).unwrap_or(0),
+    });
+    all
+}
+
+fn num(v: &Value, keys: &[&str]) -> Option<f64> {
+    keys.iter().find_map(|k| v.get(k)).and_then(|x| x.as_f64().or_else(|| x.as_str()?.parse().ok())).filter(|n| n.is_finite())
+}
+
+/// Percentages are drawn as f32; a finite f64 can still overflow that type.
+fn percentage(v: &Value, keys: &[&str]) -> Option<f32> {
+    num(v, keys).map(|n| n as f32).filter(|n| n.is_finite())
 }
 /// Whole seconds, within reason: what is read may be anything.
 fn secs(n: f64) -> i64 {
@@ -233,7 +224,9 @@ fn moment(v: &Value) -> Option<i64> {
     let part = |r: std::ops::Range<usize>| s.get(r).and_then(|x| x.parse::<i64>().ok());
     let mut t = day.days() * DAY;
     if s.len() > 10 {
-        t += part(11..13)? * 3600 + part(14..16)? * 60 + part(17..19).unwrap_or(0);
+        // In 12:30+05:30 the digits at 17..19 belong to the offset.
+        let seconds = if s.as_bytes().get(16) == Some(&b':') { part(17..19)? } else { 0 };
+        t += part(11..13)? * 3600 + part(14..16)? * 60 + seconds;
     }
     // `+02:00` at the end.
     let zone = s.len().checked_sub(6).and_then(|i| s.get(i..)).filter(|z| s.len() > 19 && z.starts_with(['+', '-']) && z.as_bytes()[3] == b':');
@@ -241,353 +234,469 @@ fn moment(v: &Value) -> Option<i64> {
         let away = z.get(1..3)?.parse::<i64>().ok()? * 3600 + z.get(4..6)?.parse::<i64>().ok()? * 60;
         t -= if z.starts_with('-') { -away } else { away };
     }
-    Some(t.max(0))
+    Some(t)
 }
 
-fn share(w: f64) -> f32 {
-    w.clamp(0.0, 100.0) as f32
-}
-fn window(label: &str, used: f64, resets_at: i64, length: i64) -> Window {
-    Window { label: label.into(), used: share(used), resets_at, length }
-}
-const HOUR: i64 = 3600;
-const WEEK: i64 = 7 * DAY;
-/// The name a plan is sold under: `max_5x` is "Max 5x".
-fn title(s: &str) -> String {
-    s.split([' ', '_', '-']).filter(|w| !w.is_empty()).map(|w| crate::i18n::capital(&w.to_lowercase())).collect::<Vec<_>>().join(" ")
-}
-/// The number that stands right before `end`.
-fn before(s: &str, end: &str) -> Option<f64> {
-    let s = s[..s.find(end)?].trim_end();
-    let from = s.rfind(|c: char| !(c.is_ascii_digit() || matches!(c, '.' | ','))).map_or(0, |i| i + s[i..].chars().next().map_or(1, char::len_utf8));
-    s[from..].replace(',', "").parse().ok()
-}
-/// Whether a tool says that nobody is signed in, going by the words such tools use for it.
-pub fn signed_out(answer: &str) -> bool {
-    let a = answer.to_lowercase();
-    ["not logged in", "not signed in", "/login", "login required", "log in to", "sign in to", "please sign in", "authentication required", "auth login", "unauthorized", "invalid api key"]
-        .iter()
-        .any(|w| a.contains(w))
-}
-
-/// `Dec 28, 3am`, `Jan 3, 2027, 5:30pm` or only `3:59pm`, as somebody at this PC reads it. The year is there only when it is another one.
-fn written(s: &str, now: i64) -> Option<i64> {
-    const MONTHS: [&str; 12] = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
-    let s = s.to_lowercase();
-    let mut parts: Vec<&str> = s.split([',', ' ']).filter(|p| !p.is_empty() && *p != "at").collect();
-    let time = parts.pop()?;
-    let (clock, late) = time.strip_suffix("pm").map(|t| (t, true)).or_else(|| Some((time.strip_suffix("am")?, false)))?;
-    let (h, m) = clock.split_once(':').unwrap_or((clock, "0"));
-    let (h, m) = (h.parse::<i64>().ok().filter(|h| (1..=12).contains(h))?, m.parse::<i64>().ok().filter(|m| (0..60).contains(m))?);
-    let minutes = (h % 12 + if late { 12 } else { 0 }) * 60 + m;
-    let today = Date::of(now);
-    let day = |y: i32, m: usize, d: &str| Date::parse(&format!("{y}-{m}-{:02}", d.parse::<u8>().ok()?));
-    let at = match parts[..] {
-        [] => Some(today.at(minutes)).map(|t| if t < now { t + DAY } else { t }),
-        [month, d, ref year @ ..] => {
-            let m = MONTHS.iter().position(|x| month.starts_with(x))? + 1;
-            match year {
-                [] => {
-                    let this = day(today.y, m, d)?.at(minutes);
-                    // Far behind us, it is the one next year.
-                    if this < now - 60 * DAY {
-                        Some(day(today.y + 1, m, d)?.at(minutes))
-                    } else {
-                        Some(this)
-                    }
-                }
-                [y] => Some(day(y.parse().ok().filter(|y| (2000..3000).contains(y))?, m, d)?.at(minutes)),
-                _ => None,
-            }
-        }
-        _ => None,
-    };
-    at
-}
-/// What `claude -p "/usage" --output-format json` answers: lines such as
-/// `Current week (all models): 20% used · day 1 of 7 · resets Jan 3, 2027, 5am (Europe/Warsaw)`. `local` and `utc` turn a moment into the
-/// time on this PC and back.
-pub fn claude(json: &str, seen: i64, local: &dyn Fn(i64) -> i64, utc: &dyn Fn(i64) -> i64) -> Option<Plan> {
+/// What Claude Code passes to a status line command on stdin.
+pub fn claude(json: &str, seen: i64) -> Option<Plan> {
     let v: Value = serde_json::from_str(json).ok()?;
-    let one = |line: &str| {
-        let (name, rest) = line.trim().split_once(':')?;
-        let (length, of) = match name.strip_prefix("Current ")? {
-            s if s.starts_with("session") => (5 * HOUR, &s[7..]),
-            s if s.starts_with("week") => (WEEK, &s[4..]),
-            _ => return None,
-        };
-        let label = match of.trim() {
-            "" | "(all models)" => "",
-            m => m.strip_prefix('(')?.strip_suffix(')')?,
-        };
-        let used = before(rest, "% used")?;
-        let resets_at = match rest.split_once("resets ") {
-            Some((_, w)) => utc(written(w.split('(').next()?.trim(), local(seen))?),
-            None => 0,
-        };
-        Some(window(label, used, resets_at, length))
+    let limits = v.get("rate_limits")?;
+    let win = |k: &str, length: i64| {
+        let w = limits.get(k)?;
+        Some(Window { label: String::new(), used: percentage(w, &["used_percentage"])?, resets_at: secs(num(w, &["resets_at"])?), length, worth: None })
     };
-    let windows: Vec<_> = v.get("result")?.as_str()?.lines().filter_map(one).collect();
-    (!windows.is_empty()).then(|| Service::Claude.plan(windows, seen))
+    let windows: Vec<_> = [win("five_hour", 5 * 3600), win("seven_day", 7 * DAY)].into_iter().flatten().collect();
+    (!windows.is_empty()).then(|| Plan { id: "claude".into(), name: "Claude".into(), maker: "Claude".into(), windows, seen, ..Default::default() })
 }
 
-/// What Codex' own server answers to `account/rateLimits/read`.
-pub fn codex(limits: &str, seen: i64) -> Option<Plan> {
-    let v: Value = serde_json::from_str(limits).ok()?;
-    let v = v.get("result")?;
-    let mut windows = vec![];
-    let main = v.get("rateLimits")?;
-    let main_id = main.get("limitId").and_then(Value::as_str).unwrap_or("codex");
-    let others = v.get("rateLimitsByLimitId").and_then(Value::as_object).into_iter().flatten().filter(|(id, _)| *id != main_id);
-    for (label, l) in std::iter::once(("", main)).chain(others.map(|(id, l)| (l.get("limitName").and_then(Value::as_str).unwrap_or(id), l))) {
-        for k in ["primary", "secondary"] {
-            let Some(w) = l.get(k).filter(|w| w.is_object()) else { continue };
-            let Some(used) = num(w, "usedPercent") else { continue };
-            windows.push(window(label, used, num(w, "resetsAt").map_or(0, secs), length(num(w, "windowDurationMins"))));
-        }
-    }
-    let text = |v: &Value, k: &str| v.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
-    let credits = main.get("credits").map_or(String::new(), |c| {
-        let has = |k: &str| c.get(k).and_then(Value::as_bool) == Some(true);
-        if has("unlimited") {
-            "∞".into()
-        } else if has("hasCredits") {
-            num(c, "balance").map_or(String::new(), |n| format!("{:.0}", n.clamp(0.0, 1e12)))
-        } else {
-            String::new()
-        }
-    });
-    let mut p = Service::Codex.plan(windows, seen);
-    p.plan = match text(main, "planType").as_str() {
-        // OpenAI sells two sizes of Pro, and calls the small one Lite only in here.
-        "prolite" => "Pro 5x".into(),
-        "pro" => "Pro 20x".into(),
-        s => title(s),
+/// The same for another account, by the name `claude_account` gave it.
+pub fn claude_of(account: &str, json: &str, seen: i64) -> Option<Plan> {
+    let p = claude(json, seen)?;
+    Some(if account.is_empty() { p } else { Plan { id: format!("claude:{account}"), name: format!("Claude {account}"), ..p } })
+}
+/// What to call the account that has this folder as its `CLAUDE_CONFIG_DIR`: `.claude-work` is `work`, and so is `work/.claude`.
+/// The folder may be one of Linux. The name is also part of a file name.
+pub fn claude_account(dir: &str) -> String {
+    let own = |part: &str| {
+        let p = part.trim_start_matches('.');
+        let p = match p.get(..6) {
+            Some(c) if c.eq_ignore_ascii_case("claude") => &p[6..],
+            _ => p,
+        };
+        let p: String = p.chars().map(|c| if c.is_alphanumeric() { c } else { '-' }).take(40).collect();
+        p.trim_matches('-').to_string()
     };
-    p.credits = credits;
-    p.spare = v.pointer("/rateLimitResetCredits/availableCount").and_then(Value::as_u64).unwrap_or(0).min(999) as u32;
-    (!p.windows.is_empty() || !p.credits.is_empty()).then_some(p)
+    dir.split(['/', '\\']).rev().filter(|p| !p.is_empty() && !p.ends_with(':')).take(2).map(own).find(|n| !n.is_empty()).unwrap_or_default()
 }
-/// The error in an answer of Codex' server, if it is one.
-pub fn codex_error(answer: &str) -> Option<String> {
-    let v: Value = serde_json::from_str(answer).ok()?;
-    Some(v.pointer("/error/message")?.as_str()?.to_string())
-}
-/// What came of using a saved reset.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Reset {
-    Done,
-    /// No limit has been touched.
-    Nothing,
-    NoneLeft,
-}
-pub fn codex_reset(answer: &str) -> Option<Reset> {
-    let v: Value = serde_json::from_str(answer).ok()?;
-    match v.pointer("/result/outcome")?.as_str()? {
-        "reset" | "alreadyRedeemed" => Some(Reset::Done),
-        "nothingToReset" => Some(Reset::Nothing),
-        "noCredit" => Some(Reset::NoneLeft),
-        _ => None,
-    }
-}
-/// The lightest model in what `model/list` answers.
-pub fn codex_cheap(models: &str) -> Option<String> {
-    let v: Value = serde_json::from_str(models).ok()?;
-    let all = v.pointer("/result/data")?.as_array()?;
-    let text = |m: &Value, k: &str| m.get(k).and_then(Value::as_str).unwrap_or_default().to_string();
-    let light = |m: &&Value| {
-        let (id, d) = (text(m, "id"), text(m, "description").to_lowercase());
-        ["luna", "mini", "nano"].iter().any(|n| id.contains(n)) || d.contains("affordable")
-    };
-    // The newest come first.
-    all.iter().find(light).map(|m| text(m, "id")).filter(|id| plain_word(id))
-}
-/// Fit to be handed to a program as it is.
-fn plain_word(s: &str) -> bool {
-    !s.is_empty() && s.len() < 80 && !s.starts_with('-') && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '-' | '.' | '_'))
-}
-
-/// The models of other makers in Antigravity have limits of their own, and so are an account of their own.
-pub const OTHERS: &str = "antigravity-3p";
-/// What `agy usage --json` answers.
-/// Which plan it is, from `claude auth status --json`.
-pub fn claude_plan(json: &str) -> Option<String> {
-    let v: Value = serde_json::from_str(json).ok()?;
-    ["planTier", "subscriptionType"].iter().filter_map(|k| v.get(k)?.as_str()).map(title).find(|t| !t.is_empty())
-}
-pub fn antigravity(json: &str, seen: i64) -> Vec<Plan> {
-    let Ok(v) = serde_json::from_str::<Value>(json) else { return vec![] };
-    let Some(groups) = v.pointer("/command/data/groups").and_then(Value::as_array) else { return vec![] };
-    let one = |g: &Value| {
-        let buckets = g.get("buckets")?.as_array()?;
-        let id = |b: &Value| b.get("id").and_then(Value::as_str).unwrap_or_default().to_string();
-        let own = buckets.iter().any(|b| id(b).starts_with("gemini"));
-        if !own && !buckets.iter().any(|b| id(b).starts_with("3p")) {
+/// What to write down when a session of Claude Code tells its limits, given what is there; `None` if it says nothing new. A session that
+/// waits repeats what it heard last, long after another one has heard more. So the one counts that said something else than before.
+pub fn claude_note(old: &str, json: &str) -> Option<String> {
+    const SESSIONS: usize = 32;
+    claude(json, 0)?;
+    let new: Value = serde_json::from_str(json).ok()?;
+    let limits = new.get("rate_limits")?;
+    let old: Value = serde_json::from_str(old).unwrap_or_default();
+    let mut said = old.get("sessions").and_then(Value::as_object).cloned().unwrap_or_default();
+    if let Some(id) = new.get("session_id").and_then(Value::as_str) {
+        if said.get(id) == Some(limits) {
             return None;
         }
-        let windows = buckets.iter().filter_map(|b| {
-            let length = match b.get("window")?.as_str()? {
-                "5h" => 5 * HOUR,
-                "weekly" => WEEK,
-                _ => return None,
-            };
-            Some(window("", 100.0 - num(b, "remaining_fraction")? * 100.0, b.get("reset_time").and_then(moment).unwrap_or(0), length))
-        });
-        let mut p = Service::Antigravity.plan(windows.collect(), seen);
-        // The shorter one first, as with everybody else.
-        p.windows.sort_by_key(|w| w.length);
-        if !own {
-            (p.id, p.name) = (OTHERS.into(), "Antigravity (Claude, GPT)".into());
-        }
-        (!p.windows.is_empty()).then_some(p)
-    };
-    groups.iter().filter_map(one).collect()
+        // The one that spoke last goes to the end, and those that have been quiet the longest are forgotten.
+        said.shift_remove(id);
+        said.insert(id.into(), limits.clone());
+        let quiet: Vec<String> = said.keys().take(said.len().saturating_sub(SESSIONS)).cloned().collect();
+        quiet.iter().for_each(|id| drop(said.shift_remove(id)));
+    }
+    Some(serde_json::json!({ "rate_limits": limits, "sessions": said }).to_string())
 }
-/// The lightest model in what `agy models` lists, of Google or of the others. Without one it knows, nothing is sent.
-pub fn antigravity_cheap(list: &str, others: bool) -> Option<String> {
-    let ids: Vec<&str> = list.lines().filter_map(|l| l.split_whitespace().next()).filter(|i| plain_word(i) && i.contains('-') && i.starts_with("gemini") != others).collect();
-    // Google calls Helium the fast and efficient one; the others follow by what their names promise.
-    let order: &[&str] = if others { &["haiku", "mini", "luna", "sonnet"] } else { &["helium", "flash", "hydrogen"] };
-    order.iter().find_map(|n| ids.iter().find(|i| i.contains(n) && i.ends_with("-low"))).map(|i| i.to_string())
+
+/// The time of a session file says little: what was written last can be about something else, and Windows may still show an
+/// older time than what is in it already. So the readings themselves are compared.
+pub fn newest_codex<T>(files: &[(i64, T)], signed_in: Option<i64>, read: impl Fn(&T) -> Option<Vec<u8>>) -> Option<Plan> {
+    let mut best: Option<Plan> = None;
+    for (at, file) in files {
+        let Some(bytes) = read(file) else { continue };
+        // File timestamps alone cannot establish which side of a sign-in a reading belongs to.
+        let fallback = if signed_in.is_some() { 0 } else { *at };
+        let Some(plan) = codex(&String::from_utf8_lossy(&bytes), fallback) else { continue };
+        if signed_in.is_some_and(|t| plan.seen <= t) {
+            continue;
+        }
+        if best.as_ref().is_none_or(|p| p.seen < plan.seen) {
+            best = Some(plan);
+        }
+    }
+    best
+}
+/// The history the Claude app keeps of the limits of the plan. It does not say when they start over, so a limit counts as over once all
+/// of its time has gone by since. `asked`: Claude Code is asked too and knows better by then what was used outside the app.
+pub fn claude_app(json: &str, now: i64, asked: bool) -> Option<Plan> {
+    let v: Value = serde_json::from_str(json).ok()?;
+    let (seen, last) = v.get("samples")?.as_array()?.iter().filter_map(|s| Some((secs(num(s, &["t"])? / 1000.0), s.get("u")?))).max_by_key(|s| s.0)?;
+    if asked && now - seen >= 7 * DAY {
+        return None;
+    }
+    let win = |k: &str, length: i64| {
+        let used = num(last, &[k])?.clamp(0.0, 100.0) as f32;
+        Some(Window { label: String::new(), used: if now - seen >= length { 0.0 } else { used }, resets_at: 0, length, worth: None })
+    };
+    let windows: Vec<_> = [win("fh", 5 * 3600), win("sd", 7 * DAY)].into_iter().flatten().collect();
+    (!windows.is_empty()).then(|| Plan { id: "claude".into(), name: "Claude".into(), maker: "Claude".into(), windows, seen, ..Default::default() })
+}
+
+/// The last limits recorded in a Codex session file (one JSON object per line).
+pub fn codex(jsonl: &str, seen: i64) -> Option<Plan> {
+    jsonl.lines().rev().filter(|l| l.contains("rate_limits")).find_map(|l| {
+        let v: Value = serde_json::from_str(l).ok()?;
+        if v.get("type").is_some_and(|t| t != "event_msg") || v.pointer("/payload/type").is_some_and(|t| t != "token_count") {
+            return None;
+        }
+        let limits = v.pointer("/payload/rate_limits").or_else(|| v.get("rate_limits"))?;
+        // Extra limits (for example, a single model) can follow the plan in the same session.
+        if limits.get("limit_id").and_then(Value::as_str).is_some_and(|id| !id.is_empty() && id != "codex") {
+            return None;
+        }
+        // Later writes to the session do not make this reading newer.
+        let seen = v.get("timestamp").and_then(moment).unwrap_or(seen);
+        let mut windows = vec![];
+        for k in ["primary", "secondary"] {
+            let Some(w) = limits.get(k).filter(|w| w.is_object()) else { continue };
+            let long = num(w, &["window_minutes"]).map(|m| length(Some(m))).unwrap_or(if k == "primary" { 5 * 3600 } else { 7 * DAY });
+            let resets_at = num(w, &["resets_at", "resetsAt", "reset_at"]).map(secs).or_else(|| num(w, &["resets_in_seconds"]).map(|t| seen + secs(t))).unwrap_or(0);
+            windows.push(Window { label: String::new(), used: percentage(w, &["used_percent", "usedPercent"])?, resets_at, length: long, worth: None });
+        }
+        (!windows.is_empty()).then(|| Plan { id: "codex".into(), name: "Codex".into(), maker: "Codex".into(), windows, seen, ..Default::default() })
+    })
+}
+
+/// One of the files in which T3 Code keeps what it knows about a provider.
+pub fn t3(json: &str) -> Option<Plan> {
+    let v: Value = serde_json::from_str(json).ok()?;
+    let text = |k: &str| v.get(k).and_then(Value::as_str).unwrap_or_default();
+    if v.get("enabled").and_then(Value::as_bool) == Some(false) {
+        return None;
+    }
+    let limits = v.get("usageLimits")?;
+    let windows: Vec<_> = limits
+        .get("windows")?
+        .as_array()?
+        .iter()
+        .filter_map(|w| {
+            let label = w.get("label").and_then(Value::as_str).unwrap_or_default();
+            Some(Window {
+                label: if ["", "Session", "Weekly", "Monthly", "Overall"].contains(&label) { String::new() } else { label.into() },
+                used: percentage(w, &["usedPercent"])?,
+                resets_at: w.get("resetsAt").and_then(moment).unwrap_or(0),
+                length: length(num(w, &["windowDurationMins"])),
+                worth: None,
+            })
+        })
+        .collect();
+    let (driver, instance) = (text("driver"), text("instanceId"));
+    let maker = match driver {
+        "claudeAgent" => "Claude".into(),
+        "opencode" => "OpenCode".into(),
+        d => crate::i18n::capital(d),
+    };
+    let id = match instance {
+        "claudeAgent" => "claude",
+        "" if driver == "claudeAgent" => "claude",
+        "" => driver,
+        i => i,
+    };
+    if windows.is_empty() || id.is_empty() {
+        return None;
+    }
+    Some(Plan {
+        id: id.into(),
+        name: if text("displayName").is_empty() { maker.clone() } else { text("displayName").into() },
+        maker,
+        windows,
+        balance: None,
+        seen: limits.get("checkedAt").and_then(moment).unwrap_or(0),
+        spare: limits.pointer("/resetCredits/availableCount").and_then(Value::as_u64).unwrap_or(0) as u32,
+        ..Default::default()
+    })
+}
+
+/// Numbers somebody writes down for us: one account, a list of them, or `{"accounts": […]}`.
+/// `{"name": "…", "maker": "…", "windows": [{"label": "…", "used": 42, "of": 100, "resets_at": …, "minutes": 10080}],
+/// "balance": 12.5, "currency": "USD"}`
+pub fn own(json: &str, from: &str, seen: i64) -> Vec<Plan> {
+    if let Some(p) = t3(json) {
+        return vec![p];
+    }
+    let Ok(v) = serde_json::from_str::<Value>(json) else { return vec![] };
+    let saved = saved::plans(&v, from, seen);
+    if !saved.is_empty() {
+        return saved;
+    }
+    let list = match v.get("accounts").unwrap_or(&v) {
+        Value::Array(a) => a.clone(),
+        one => vec![one.clone()],
+    };
+    let plan = |v: &Value| {
+        let text = |k: &str| v.get(k).and_then(Value::as_str).filter(|t| !t.is_empty()).map(String::from);
+        let name = text("name")?;
+        let one = |w: &Value| {
+            let of = num(w, &["of"]).filter(|o| *o > 0.0);
+            Some(Window {
+                label: w.get("label").and_then(Value::as_str).unwrap_or_default().into(),
+                used: (num(w, &["used"])? / of.unwrap_or(100.0) * 100.0).clamp(0.0, 100.0) as f32,
+                resets_at: w.get("resets_at").and_then(moment).unwrap_or(0),
+                length: length(num(w, &["minutes"])),
+                worth: of.and_then(|o| Money::new(o, w.get("currency")?.as_str()?)),
+            })
+        };
+        let windows: Vec<_> = v.get("windows").and_then(Value::as_array).into_iter().flatten().filter_map(one).collect();
+        let balance = Money::read(v, "balance");
+        let seen = v.get("seen").and_then(moment).unwrap_or(seen);
+        let any = !windows.is_empty() || balance.is_some();
+        any.then(|| Plan { id: format!("{from}#{name}"), maker: text("maker").unwrap_or_else(|| name.clone()), name, windows, balance, seen, ..Default::default() })
+    };
+    list.iter().filter_map(plan).collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     fn win(used: f32, resets_at: i64, length: i64) -> Window {
-        Window { label: String::new(), used, resets_at, length }
+        Window { used, resets_at, length, ..Default::default() }
     }
-    /// Three hours ahead, as in the answers below.
-    fn ahead(t: i64) -> i64 {
-        t + 3 * HOUR
+    #[test]
+    fn ignores_nonfinite_custom_usage() {
+        let json = r#"{"accounts":[{"name":"Phone","windows":[{"label":"Broken","used":"NaN"},{"label":"Battery","used":"42.5"}]},{"name":"Broken","windows":[{"used":"inf"},{"used":"-Infinity"}]}]}"#;
+        let plans = own(json, "local.json", 100);
+        assert_eq!(plans.len(), 1);
+        assert_eq!(plans[0].name, "Phone");
+        assert_eq!(plans[0].windows.len(), 1);
+        assert_eq!(plans[0].windows[0].used, 42.5);
+        assert_eq!(plans[0].main(Number::Fullest, 100).unwrap().used, 42.5);
     }
-    fn back(t: i64) -> i64 {
-        t - 3 * HOUR
-    }
-    fn at(y: i32, m: u8, d: u8, h: i64) -> i64 {
-        back(Date::new(y, m, d).at(h * 60))
-    }
-    fn named(label: &str, used: f32, resets_at: i64, length: i64) -> Window {
-        Window { label: label.into(), ..win(used, resets_at, length) }
-    }
-    fn ask_claude(text: &str, seen: i64) -> Option<Plan> {
-        claude(&serde_json::json!({ "is_error": false, "result": text }).to_string(), seen, &ahead, &back)
+    #[test]
+    fn ignores_unrepresentable_provider_usage() {
+        let claude_json = r#"{"rate_limits":{"five_hour":{"used_percentage":"NaN","resets_at":1000},"seven_day":{"used_percentage":1e100,"resets_at":2000}}}"#;
+        assert_eq!(claude(claude_json, 100), None);
+        let codex_old = r#"{"payload":{"rate_limits":{"primary":{"used_percent":"12.5","resets_at":400}}}}"#;
+        let codex_new = r#"{"payload":{"rate_limits":{"primary":{"used_percent":"inf","resets_at":600}}}}"#;
+        assert_eq!(codex(&format!("{codex_old}\n{codex_new}"), 100).unwrap().windows, [win(12.5, 400, 18000)]);
+        let t3_json = r#"{"driver":"cursor","usageLimits":{"windows":[{"label":"Weekly","usedPercent":1e100},{"label":"Session","usedPercent":"20"}]}}"#;
+        let p = t3(t3_json).unwrap();
+        assert_eq!(p.windows.len(), 1);
+        assert_eq!(p.windows[0].used, 20.0);
     }
     #[test]
     fn reads_claude() {
-        let text = "You are currently using your subscription to power your Claude Code usage\n\nCurrent session: 44% used · 1h 59m of 5h · resets Dec 28, 3am (Europe/Warsaw)\nCurrent week (all models): 20% used · day 1 of 7 · resets Jan 3, 2027, 5am (Europe/Warsaw)\nCurrent week (Fable): 0% used · resets Jan 3, 2027, 5:30pm (Europe/Warsaw)\n\nLast 24h · 3406 requests\n  96%  Start fresh when you switch tasks";
-        let p = ask_claude(text, at(2026, 12, 27, 23)).unwrap();
-        let week = at(2027, 1, 3, 5);
-        assert_eq!(p.windows, [win(44.0, at(2026, 12, 28, 3), 5 * HOUR), win(20.0, week, WEEK), named("Fable", 0.0, week + 12 * HOUR + 1800, WEEK)]);
-        assert_eq!((p.id.as_str(), p.name.as_str()), ("claude", "Claude"));
-        // Closed: no time to go with it.
-        assert_eq!(ask_claude("Current session: 0% used", 9).unwrap().windows, [win(0.0, 0, 5 * HOUR)]);
-        // A line that is not understood goes, the others stay.
-        assert_eq!(ask_claude("Current session: 5% used · resets when it rains\nCurrent week: 7.5% used\nCurrent month: 3% used\nCurrent weekend: 3% used", 9).unwrap().windows, [win(7.5, 0, WEEK)]);
-        assert_eq!((ask_claude("Not logged in · Please run /login", 9), claude("{}", 9, &ahead, &back), claude("nope", 9, &ahead, &back)), (None, None, None));
-        assert!(signed_out("Not logged in · Please run /login") && !signed_out(text));
+        let p = claude(r#"{"model":{},"rate_limits":{"five_hour":{"used_percentage":34,"resets_at":1000},"seven_day":{"used_percentage":58.5,"resets_at":2000}}}"#, 5).unwrap();
+        assert_eq!(p.windows, [win(34.0, 1000, 18000), win(58.5, 2000, 7 * DAY)]);
+        assert_eq!(claude(r#"{"rate_limits":{}}"#, 0), None);
+        assert_eq!(claude("nope", 0), None);
     }
     #[test]
-    fn moments_as_claude_writes_them() {
-        let now = Date::new(2026, 12, 27).at(22 * 60);
-        let d = |y, m, d, min| Some(Date::new(y, m, d).at(min));
-        assert_eq!((written("3:59pm", now), written("11pm", now)), (d(2026, 12, 28, 959), d(2026, 12, 27, 1380)));
-        assert_eq!((written("Dec 28, 12am", now), written("Dec 28 at 12:05pm", now)), (d(2026, 12, 28, 0), d(2026, 12, 28, 725)));
-        assert_eq!((written("Jan 3, 5am", now), written("Dec 27, 9pm", now)), (d(2027, 1, 3, 300), d(2026, 12, 27, 1260)), "no year although it is another one");
-        for bad in ["", "soon", "13pm", "0am", "3:60pm", "Dec 32, 3am", "Dec 28, 26, 3am", "28 3am", "Dec 3am", "ąpm", "Dec 28, 2027, 1, 3am"] {
-            assert_eq!(written(bad, now), None, "{bad}");
+    fn accounts_of_claude_have_names() {
+        for (dir, name) in [
+            (r"C:\Users\me\.claude-work", "work"),
+            ("/home/me/.claude-2/", "2"),
+            (r"D:\work\.claude", "work"),
+            ("/home/me/.config/Claude_Team", "Team"),
+            (r"C:\Users\me\private", "private"),
+            ("/home/me/.claude-a:b", "a-b"),
+            ("/home/me/рабочий", "рабочий"),
+            (r"C:\.claude", ""),
+            ("", ""),
+        ] {
+            assert_eq!(claude_account(dir), name, "{dir}");
+        }
+        let json = r#"{"rate_limits":{"five_hour":{"used_percentage":34,"resets_at":1000}}}"#;
+        let (own, work) = (claude_of("", json, 5).unwrap(), claude_of("work", json, 5).unwrap());
+        assert_eq!(own, claude(json, 5).unwrap());
+        assert_eq!((work.id.as_str(), work.name.as_str(), work.maker.as_str()), ("claude:work", "Claude work", "Claude"));
+        assert_eq!(merge(vec![own, work]).len(), 2, "two accounts are not one");
+    }
+    #[test]
+    fn a_waiting_session_does_not_bring_back_old_limits() {
+        let says = |id: &str, used: i64| format!(r#"{{"session_id":"{id}","cwd":"C:\\secret","rate_limits":{{"five_hour":{{"used_percentage":{used},"resets_at":1000}}}}}}"#);
+        let used = |note: &str| claude(note, 0).unwrap().windows[0].used;
+        let a = claude_note("", &says("a", 10)).unwrap();
+        assert!(!a.contains("secret"), "only the limits are written down");
+        let b = claude_note(&a, &says("b", 40)).unwrap();
+        assert_eq!(used(&b), 40.0);
+        assert_eq!(claude_note(&b, &says("a", 10)), None);
+        // A limit may also go down before its time, and another account may be signed in.
+        assert_eq!(used(&claude_note(&b, &says("a", 3)).unwrap()), 3.0);
+        // What older versions wrote, and nonsense.
+        assert_eq!(used(&claude_note(&says("b", 90), &says("a", 10)).unwrap()), 10.0);
+        assert_eq!(used(&claude_note("nope", &says("a", 10)).unwrap()), 10.0);
+        assert_eq!((claude_note(&b, "nope"), claude_note(&b, r#"{"rate_limits":{}}"#)), (None, None));
+        let many = (0..100).fold(String::new(), |n, i| claude_note(&n, &says(&i.to_string(), i)).unwrap());
+        assert_eq!(serde_json::from_str::<Value>(&many).unwrap()["sessions"].as_object().unwrap().len(), 32);
+        assert_eq!(claude_note(&many, &says("99", 99)), None);
+    }
+    const APP: &str = r#"{"version":2,"samples":[{"t":100000000,"org":"a","u":{"fh":9,"sd":28}},{"t":101000000,"org":"a","u":{"fh":12,"sd":28}},{"t":99000000,"u":{}}]}"#;
+    #[test]
+    fn reads_the_claude_app() {
+        let used = |now| claude_app(APP, now, false).unwrap().windows.iter().map(|w| w.used).collect::<Vec<_>>();
+        let p = claude_app(APP, 101_000, true).unwrap();
+        assert_eq!((p.id.as_str(), p.seen), ("claude", 101_000));
+        assert_eq!(p.windows, [win(12.0, 0, 18000), win(28.0, 0, 7 * DAY)]);
+        assert_eq!((used(101_000 + 17_999), used(101_000 + 18_000), used(101_000 + 7 * DAY)), (vec![12.0, 28.0], vec![0.0, 28.0], vec![0.0, 0.0]));
+        assert_eq!(claude_app(APP, 101_000 + 7 * DAY, true), None, "not a zero that is only a guess");
+        for bad in ["", "[]", "{}", r#"{"samples":[]}"#, r#"{"samples":[{"t":1,"u":{}}]}"#, r#"{"samples":[{"t":"x","u":{"fh":1}}]}"#] {
+            assert_eq!(claude_app(bad, 0, false), None, "{bad}");
         }
     }
-    const CODEX: &str = r#"{"id":2,"result":{"rateLimits":{"limitId":"codex","limitName":null,"primary":{"usedPercent":46,"windowDurationMins":300,"resetsAt":600},"secondary":{"usedPercent":3,"windowDurationMins":10080,"resetsAt":900},"credits":{"hasCredits":true,"unlimited":false,"balance":"120.4"},"planType":"prolite"},"rateLimitsByLimitId":{"codex":{"limitId":"codex","primary":{"usedPercent":46}},"codex_x":{"limitId":"codex_x","limitName":"Spark","primary":{"usedPercent":98,"windowDurationMins":300,"resetsAt":null},"secondary":null}},"rateLimitResetCredits":{"availableCount":2,"credits":[]}}}"#;
     #[test]
-    fn reads_codex() {
-        let p = codex(CODEX, 100).unwrap();
-        assert_eq!((p.id.as_str(), p.name.as_str(), p.maker.as_str()), ("codex", "ChatGPT Codex", "ChatGPT Codex"));
-        assert_eq!(p.windows, [win(46.0, 600, 5 * HOUR), win(3.0, 900, WEEK), named("Spark", 98.0, 0, 5 * HOUR)]);
-        assert_eq!((p.plan.as_str(), p.credits.as_str(), p.spare), ("Pro 5x", "120", 2));
-        assert_eq!(p.main(Number::Fullest, 100).unwrap().used, 46.0, "an extra limit is not the plan");
-        // A plan that only counts the week.
-        let week = r#"{"id":2,"result":{"rateLimits":{"limitId":"codex","primary":{"usedPercent":3,"windowDurationMins":10080,"resetsAt":900},"secondary":null,"credits":{"hasCredits":false,"unlimited":false,"balance":"0"}},"rateLimitResetCredits":null}}"#;
-        let p = codex(week, 100).unwrap();
-        assert_eq!((p.windows.len(), p.credits.as_str(), p.spare), (1, "", 0));
-        assert_eq!(crate::warmup::may(&p, None, 100), Err(crate::warmup::Hold::NoWindow));
-        let no = r#"{"id":2,"error":{"code":-32600,"message":"codex account authentication required to read rate limits"}}"#;
-        assert_eq!(codex(no, 1), None);
-        assert!(signed_out(&codex_error(no).unwrap()) && codex_error(CODEX).is_none());
+    fn an_older_reading_can_know_when_it_starts_over() {
+        let line = |resets: i64, seen| claude(&format!(r#"{{"rate_limits":{{"five_hour":{{"used_percentage":5,"resets_at":{resets}}}}}}}"#), seen).unwrap();
+        let app = || claude_app(APP, 101_000, true).unwrap();
+        for all in [vec![line(110_000, 95_000), app()], vec![app(), line(110_000, 95_000)]] {
+            let m = merge(all);
+            assert_eq!((m.len(), &m[0].windows[..]), (1, &[win(12.0, 110_000, 18000), win(28.0, 0, 7 * DAY)][..]));
+        }
+        assert_eq!(merge(vec![line(100_500, 95_000), app()])[0].windows[0].resets_at, 0, "that one was over before");
+        assert_eq!(merge(vec![app(), line(120_000, 102_000)])[0].windows, [win(5.0, 120_000, 18000)], "a newer one counts whole");
     }
     #[test]
-    fn codex_resets_and_models() {
-        let say = |o: &str| codex_reset(&format!(r#"{{"id":4,"result":{{"outcome":"{o}"}}}}"#));
-        assert_eq!(
-            [say("reset"), say("alreadyRedeemed"), say("nothingToReset"), say("noCredit"), say("maybe")],
-            [Some(Reset::Done), Some(Reset::Done), Some(Reset::Nothing), Some(Reset::NoneLeft), None]
+    fn reads_the_last_codex_line() {
+        let f = "{\"payload\":{\"type\":\"token_count\",\"rate_limits\":{\"primary\":{\"used_percent\":10.0,\"window_minutes\":300,\"resets_at\":50}}}}\n{\"x\":1}\n{\"payload\":{\"rate_limits\":{\"primary\":{\"used_percent\":46.0,\"window_minutes\":300,\"resets_at\":99},\"secondary\":{\"used_percent\":61.0,\"window_minutes\":10080,\"resets_in_seconds\":10}}}}\nbroken rate_limits";
+        assert_eq!(codex(f, 100).unwrap().windows, [win(46.0, 99, 18000), win(61.0, 110, 7 * DAY)]);
+    }
+    #[test]
+    fn a_newer_reading_counts_even_in_a_file_that_looks_older() {
+        let line = |at: i64, used: i64| format!(r#"{{"timestamp":{at},"payload":{{"type":"token_count","rate_limits":{{"primary":{{"used_percent":{used},"resets_at":700}}}}}}}}"#);
+        let files = [(300, line(100, 10)), (50, line(200, 20))];
+        for signed_in in [None, Some(150)] {
+            let p = newest_codex(&files, signed_in, |s| Some(s.clone().into_bytes())).unwrap();
+            assert_eq!((p.seen, p.windows[0].used), (200, 20.0));
+        }
+    }
+    #[test]
+    fn switching_accounts_waits_for_a_new_reading() {
+        let line = r#"{"timestamp":90,"payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":99,"resets_at":700}}}}"#;
+        let files = [(130, line), (119, line)];
+        let read = |s: &&str| Some(s.as_bytes().to_vec());
+        assert_eq!(newest_codex(&files, None, read).unwrap().seen, 90);
+        assert_eq!(newest_codex(&files, Some(100), read), None);
+        assert_eq!(newest_codex(&files, Some(90), read), None);
+        let missing = line.replace(r#""timestamp":90,"#, "");
+        assert_eq!(newest_codex(&[(130, missing.as_str())], Some(100), read), None);
+        let fresh =
+            r#"{"timestamp":115,"type":"event_msg","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":53,"resets_at":700},"secondary":{"used_percent":8,"resets_at":800}}}}"#;
+        let plan = newest_codex(&[(130, line), (119, fresh)], Some(100), read).unwrap();
+        assert_eq!(plan.seen, 115);
+        let ai = Ai::default();
+        let left = |which| (ai.shown(plan.main(which, 120).unwrap().used / 100.0) * 100.0).round() as i32;
+        assert_eq!((left(Number::Session), left(Number::Week)), (47, 92));
+    }
+    #[test]
+    fn unrelated_session_events_are_not_usage_readings() {
+        let quoted = r#"{"type":"response_item","payload":{"rate_limits":{"primary":{"used_percent":1,"resets_at":900}}}}"#;
+        assert_eq!(codex(quoted, 135), None);
+    }
+    #[test]
+    fn a_separate_limit_is_not_the_codex_plan() {
+        let plan = r#"{"payload":{"rate_limits":{"limit_id":"codex","primary":{"used_percent":46,"resets_at":600}}}}"#;
+        let other = r#"{"payload":{"rate_limits":{"limit_id":"codex_other","primary":{"used_percent":98,"resets_at":700}}}}"#;
+        assert_eq!(codex(&format!("{plan}\n{other}"), 100).unwrap().windows, [win(46.0, 600, 18000)]);
+        assert_eq!(codex(other, 100), None);
+    }
+    #[test]
+    fn writing_to_a_session_does_not_refresh_its_limits() {
+        let line = r#"{"timestamp":"1970-01-01T00:01:00.500Z","payload":{"rate_limits":{"primary":{"used_percent":80,"resets_in_seconds":30}}}}"#;
+        let p = codex(line, 120).unwrap();
+        assert_eq!(p.seen, 60);
+        assert_eq!(p.windows, [win(80.0, 90, 18000)]);
+        let files = [(120, Some(line.to_string())), (100, None), (80, Some(line.replace("01:00", "01:15"))), (70, None)];
+        let newest = newest_codex(&files, None, |file| Some(file.as_ref()?.as_bytes().to_vec())).unwrap();
+        assert_eq!((newest.seen, newest.windows[0].resets_at), (75, 105));
+    }
+    const T3: &str = r#"{"displayName":"Work","driver":"cursor","instanceId":"cursor_work","enabled":true,"auth":{"x":1},"usageLimits":{"checkedAt":"1970-01-02T00:00:10.500Z","windows":[
+        {"id":"a","kind":"monthly","label":"Other Models","usedPercent":100,"resetsAt":"1970-01-03T01:00:00.000Z","windowDurationMins":44640},
+        {"id":"t","kind":"monthly","label":"Overall","usedPercent":66.6,"resetsAt":"1970-01-03T01:00:00.000Z","windowDurationMins":44640}],"resetCredits":{"availableCount":2}}}"#;
+    #[test]
+    fn reads_t3_code() {
+        let p = t3(T3).unwrap();
+        assert_eq!((p.id.as_str(), p.name.as_str(), p.maker.as_str(), p.seen, p.spare), ("cursor_work", "Work", "Cursor", DAY + 10, 2));
+        assert_eq!(p.windows[1], win(66.6, 2 * DAY + 3600, 44640 * 60));
+        assert_eq!(p.main(Number::Fullest, 0).unwrap().used, 66.6, "one model being used up is not the whole plan");
+        assert_eq!(t3(r#"{"driver":"claudeAgent","instanceId":"claudeAgent","usageLimits":{"windows":[{"label":"Weekly","usedPercent":3}]}}"#).unwrap().id, "claude");
+        for bad in ["", "[]", "{}", r#"{"driver":"x","usageLimits":{"windows":[],"unavailable":{}}}"#, &T3.replace("true", "false")] {
+            assert_eq!(t3(bad), None, "{bad}");
+        }
+    }
+    #[test]
+    fn reads_what_people_write() {
+        let p = own(r#"[{"name":"Budget","windows":[{"label":"Tokens","used":5,"of":20,"resets_at":"1970-01-02","minutes":60}]},{"name":"empty","windows":[]},7]"#, "f", 9);
+        assert_eq!((p.len(), p[0].id.as_str(), p[0].windows[0].used, p[0].windows[0].resets_at, p[0].seen), (1, "f#Budget", 25.0, DAY, 9));
+        assert_eq!(own(r#"{"accounts":[{"name":"A","windows":[{"used":300}]}]}"#, "f", 0)[0].windows[0].used, 100.0);
+        assert_eq!(own(T3, "f", 0)[0].id, "cursor_work");
+        assert!(own("{", "f", 0).is_empty() && own("{}", "f", 0).is_empty());
+    }
+    #[test]
+    fn money_goes_with_limits_or_without() {
+        let money = |amount, unit: &str| Money::new(amount, unit);
+        let p = own(
+            r#"[{"name":"API","balance":"12.40","currency":"usd"},{"name":"Work","maker":"Claude","balance":{"amount":3,"currency":"EUR"},"windows":[{"used":250,"of":1000,"currency":"USD"}]},{"name":"x","balance":"NaN","currency":"USD"}]"#,
+            "f",
+            9,
         );
-        let list = r#"{"id":4,"result":{"data":[{"id":"gpt-6.3-astra","description":"Our most capable and intuitive model."},{"id":"gpt-6-luna","description":"Fast and affordable model for easier tasks."},{"id":"gpt-5.6-luna","description":"Legacy fast model"}]}}"#;
-        assert_eq!(codex_cheap(list).as_deref(), Some("gpt-6-luna"));
-        assert_eq!((codex_cheap(&list.replace("luna", "sol").replace("affordable", "good")), codex_cheap(&list.replace("gpt-6-luna", "luna & calc"))), (None, None));
-    }
-    const AGY: &str = r#"{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[{"name":"Gemini Models","buckets":[{"id":"gemini-weekly","window":"weekly","remaining_fraction":0.75,"reset_time":"1970-01-05T00:00:00Z"},{"id":"gemini-5h","window":"5h","remaining_fraction":0.5,"reset_time":"1970-01-01T04:00:00Z"}]},{"name":"Claude and GPT models","buckets":[{"id":"3p-weekly","window":"weekly","remaining_fraction":1},{"id":"3p-5h","window":"5h","remaining_fraction":1}]},{"name":"New","buckets":[{"id":"x","window":"5h","remaining_fraction":1}]}]}}}"#;
-    #[test]
-    fn reads_antigravity() {
-        let v = antigravity(AGY, 5);
-        assert_eq!(v.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["antigravity", OTHERS]);
-        assert_eq!(v[0].windows, [win(50.0, 4 * HOUR, 5 * HOUR), win(25.0, 4 * DAY, WEEK)]);
-        assert_eq!(v[1].windows, [win(0.0, 0, 5 * HOUR), win(0.0, 0, WEEK)]);
-        assert_eq!(seats(&Ai::default(), &v), [Seat::Bar, Seat::Panel]);
-        assert!(antigravity("{}", 5).is_empty() && antigravity("x", 5).is_empty());
-        let models = "Fetching available models...\ngemini-4-neon-low\tGemini Neon (Low)\ngemini-helium-high\tx\ngemini-helium-low\tx\ngemini-4-hydrogen-low\tx\nclaude-opus-5-5-low\tx\nclaude-sonnet-5-5-low\tx";
-        assert_eq!((antigravity_cheap(models, false).as_deref(), antigravity_cheap(models, true).as_deref()), (Some("gemini-helium-low"), Some("claude-sonnet-5-5-low")));
-        assert_eq!((antigravity_cheap("gemini-4-neon-low", false), antigravity_cheap("claude-opus-5-5-low", true)), (None, None), "an expensive one is not sent to instead");
+        assert_eq!((p.len(), &p[0].balance, p[0].maker.as_str(), p[0].windows.len()), (2, &money(12.4, "USD"), "API", 0));
+        assert_eq!((&p[1].balance, p[1].maker.as_str(), p[1].windows[0].money(0.75)), (&money(3.0, "EUR"), "Claude", money(750.0, "USD")));
+        assert_eq!(p[0].main(Number::Fullest, 0), None);
     }
     #[test]
-    fn a_missing_account_waits_for_the_next_reading() {
-        let mut r = Reading::default();
-        r.take(Ok(vec![Plan { id: "antigravity".into(), ..Default::default() }]), 1000);
-        assert_eq!(r.retry(OTHERS), Some(1600));
-        assert_eq!(r.retry("antigravity"), None);
-        r.take(Err(Trouble::Unreadable), 1600);
-        assert_eq!(r.retry("antigravity"), Some(1720));
+    fn reads_what_services_say_about_a_balance() {
+        let purses =
+            own(r#"{"is_available":true,"balance_infos":[{"currency":"CNY","total_balance":"11.20","granted_balance":"2.00"},{"currency":"USD","total_balance":"0.5"},{"currency":"USD"}]}"#, "f", 5);
+        assert_eq!(purses.iter().map(|p| (p.id.as_str(), &p.balance)).collect::<Vec<_>>(), [("f#DeepSeek CNY", &Money::new(11.2, "CNY")), ("f#DeepSeek USD", &Money::new(0.5, "USD"))]);
+        assert_eq!(own(r#"{"data":{"total_credits":100.5,"total_usage":25.75}}"#, "f", 5)[0].balance, Money::new(74.75, "USD"));
+        assert!(own(r#"{"data":{"total_credits":100.5}}"#, "f", 5).is_empty());
     }
     #[test]
-    fn asks_again_when_there_is_news() {
-        let mut r = Reading::default();
-        assert_eq!(r.due(), 0, "at once");
-        let p = |resets| vec![Plan { windows: vec![win(9.0, resets, 5 * HOUR)], ..Default::default() }];
-        r.take(Ok(p(5000)), 1000);
-        assert_eq!(r.due(), 1600);
-        r.take(Ok(p(1200)), 1000);
-        assert_eq!(r.due(), 1260, "a moment after the reset");
-        r.take(Ok(p(900)), 1000);
-        assert_eq!(r.due(), 1600, "that one is known");
-        let waits: Vec<i64> = (0..8)
-            .map(|_| {
-                r.take(Err(Trouble::Unreadable), 1000);
-                r.due() - 1000
-            })
-            .collect();
-        assert_eq!(waits, [120, 240, 480, 960, 1920, 3600, 3600, 3600]);
-        assert_eq!((r.plans.len(), r.trouble), (1, Some(Trouble::Unreadable)), "the last good ones stay");
-        r.take(Ok(p(5000)), 2000);
-        assert_eq!((r.failed, r.trouble, r.due()), (0, None, 2600));
+    fn session_and_week_go_together_if_there_are_both() {
+        let model = Window { label: "Opus".into(), ..win(99.0, 0, 7 * DAY) };
+        let lengths = |windows: Vec<Window>, both| Plan { windows, ..Default::default() }.shown(&Ai { both, ..Default::default() }, 0).iter().map(|w| (w.used, w.length)).collect::<Vec<_>>();
+        let all = vec![win(30.0, 0, 7 * DAY), win(20.0, 0, 18000), model];
+        assert_eq!((lengths(all.clone(), true), lengths(all, false)), (vec![(20.0, 18000), (30.0, 7 * DAY)], vec![(30.0, 7 * DAY)]));
+        assert_eq!((lengths(vec![win(5.0, 0, 30 * DAY)], true), lengths(vec![], true)), (vec![(5.0, 30 * DAY)], vec![]));
+    }
+    #[test]
+    fn reads_what_antigravity_prints() {
+        let p = own(
+            r#"{"status":"SUCCESS","command":{"name":"usage","data":{"groups":[
+            {"name":"Gemini Models","buckets":[{"window":"weekly","remaining_fraction":0.25,"reset_time":"1970-01-02T00:00:00Z"},{"window":"5h","remaining_fraction":0.75}]},
+            {"name":"Claude and GPT models","buckets":[{"window":"weekly","remaining_fraction":1},{"window":"5h"}]},{"name":"none","buckets":[]}]}}}"#,
+            "f",
+            7,
+        );
+        assert_eq!(p.iter().map(|p| (p.id.as_str(), p.maker.as_str(), p.seen)).collect::<Vec<_>>(), [("f#Gemini Models", "Antigravity", 7), ("f#Claude and GPT models", "Antigravity", 7)]);
+        assert_eq!((&p[0].windows[..], &p[1].windows[..]), (&[win(25.0, 0, 18000), win(75.0, DAY, 7 * DAY)][..], &[win(0.0, 0, 7 * DAY)][..]));
     }
     #[test]
     fn knows_moments() {
         let m = |s: &str| moment(&Value::String(s.into()));
         assert_eq!(m("1970-01-01T02:00:00+02:00"), Some(0));
+        assert_eq!(m("1970-01-01T05:30+05:30"), Some(0));
+        assert_eq!(m("1969-12-31T16:00-08:00"), Some(0));
+        assert_eq!(m("1970-01-01T05:30:07+05:30"), Some(7));
+        assert_eq!(m("1970-01-01T00:01Z"), Some(60));
         assert_eq!(m("1970-01-01T00:00:05.250Z"), Some(5));
         assert_eq!(moment(&serde_json::json!(1_700_000_000_000i64)), Some(1_700_000_000));
         assert_eq!((m("soon"), m("1970-01-01T"), m("ąęśćżźółnń")), (None, None, None));
+    }
+    #[test]
+    fn the_newest_reading_counts() {
+        let p = |id: &str, seen| Plan { id: id.into(), seen, ..Default::default() };
+        let m = merge(vec![p("a", 1), p("b", 5), p("a", 3), p("b", 2)]);
+        assert_eq!(m.iter().map(|p| (p.id.as_str(), p.seen)).collect::<Vec<_>>(), [("a", 3), ("b", 5)]);
+    }
+    #[test]
+    fn file_and_tool_accounts_share_the_newest_numbers_and_keep_the_plan() {
+        let service = Service::Antigravity;
+        let file = |id: &str| Plan { id: id.into(), ..service.plan(vec![], 10) };
+        let both = merge(vec![service.plan(vec![], 1), file("antigravity:gemini"), file("antigravity:3p"), file(OTHERS)]);
+        assert_eq!(both.iter().map(|p| (p.id.as_str(), p.seen)).collect::<Vec<_>>(), [("antigravity", 10), (OTHERS, 10)]);
+        let p = Plan { plan: "Pro 5x".into(), credits: "120".into(), spare: 2, ..Service::Codex.plan(vec![], 1) };
+        let new = Plan { id: "codex".into(), seen: 2, ..Default::default() };
+        assert_eq!(merge(vec![p.clone(), new]), [Plan { seen: 2, ..p }]);
+    }
+    #[test]
+    fn accounts_of_one_service_stand_together() {
+        let p = |id: &str, maker: &str| Plan { id: id.into(), maker: maker.into(), ..Default::default() };
+        let all = in_order(vec![p("a", "A"), p("codex", "Codex"), p("b", "B"), p("claude", "Claude"), p("a2", "A"), p("claude:work", "Claude")]);
+        assert_eq!(all[2].maker, "ChatGPT Codex");
+        assert_eq!(all.iter().map(|p| p.id.as_str()).collect::<Vec<_>>(), ["claude", "claude:work", "codex", "a", "a2", "b"]);
     }
     #[test]
     fn one_account_of_each_service_is_on_the_bar() {
         let p = |id: &str, maker: &str| Plan { id: id.into(), maker: maker.into(), ..Default::default() };
         let all = [p("a", "A"), p("a2", "A"), p("b", "B"), p("c", "C"), p("d", "D")];
         let mut cfg = Ai::default();
-        assert_eq!(seats(&cfg, &all), [Seat::Bar, Seat::Panel, Seat::Bar, Seat::Bar, Seat::Panel]);
-        cfg.accounts = [("a".to_string(), Seat::Hidden), ("a2".to_string(), Seat::Bar)].into();
-        assert_eq!(seats(&cfg, &all)[..2], [Seat::Hidden, Seat::Bar]);
-        cfg.accounts = all.iter().map(|p| (p.id.clone(), Seat::Bar)).collect();
-        assert_eq!(seats(&cfg, &all), [Seat::Bar, Seat::Bar, Seat::Bar, Seat::Panel, Seat::Panel]);
+        assert_eq!(seats(&cfg, &all), [Showing::Bar, Showing::Panel, Showing::Bar, Showing::Bar, Showing::Panel]);
+        cfg.accounts = [("a".to_string(), Showing::Hidden), ("a2".to_string(), Showing::Bar)].into();
+        assert_eq!(seats(&cfg, &all)[..2], [Showing::Hidden, Showing::Bar]);
+        cfg.accounts = all.iter().map(|p| (p.id.clone(), Showing::Bar)).collect();
+        assert_eq!(seats(&cfg, &all), [Showing::Bar, Showing::Bar, Showing::Bar, Showing::Panel, Showing::Panel]);
     }
     #[test]
     fn predicts() {
@@ -598,33 +707,16 @@ mod tests {
         assert_eq!((win(30.0, 7 * DAY, 7 * DAY).runs_out(5 * DAY), win(9.0, 18000, 18000).runs_out(10), win(50.0, 0, 0).runs_out(5)), (None, None, None));
     }
     #[test]
+    fn codex_keeps_usage_without_reset_time() {
+        let older = r#"{"payload":{"rate_limits":{"primary":{"used_percent":12,"resets_at":400},"secondary":{"used_percent":22,"resets_at":800}}}}"#;
+        let latest = r#"{"payload":{"rate_limits":{"primary":{"used_percent":91,"window_minutes":300,"resets_at":null},"secondary":{"used_percent":53,"window_minutes":10080,"resets_at":900}}}}"#;
+        let plan = codex(&format!("{older}\n{latest}"), 100).unwrap();
+        assert_eq!(plan.windows, [win(91.0, 0, 18000), win(53.0, 900, 7 * DAY)]);
+        assert_eq!(plan.windows[0].current(1000).used, 91.0);
+        assert_eq!(plan.windows[0].runs_out(100), None);
+    }
+    #[test]
     fn says_it_once() {
         assert_eq!([turn(89.0, 91.0), turn(91.0, 95.0), turn(95.0, 89.0), turn(95.0, 0.0), turn(0.0, 10.0)], [Some(Turn::NearlyOut), None, None, Some(Turn::Fresh), None]);
-    }
-
-    #[test]
-    fn only_the_own_app_lends_its_icon() {
-        let mut apps = vec![("com.lampese.codex-switcher", "Codex Switcher"), ("accounts", "Claude Accounts"), ("claude", "Claude")];
-        let of = |apps: &[(&'static str, &'static str)], maker: &str| app(maker, apps.iter().copied());
-        assert_eq!(of(&apps, "Claude"), Some("claude"));
-        let maker = Service::Codex.name();
-        assert_eq!((of(&apps, maker), of(&apps, "Codex"), of(&apps, "")), (None, None, None));
-        for name in ["Codex", "ChatGPT Codex"] {
-            apps.push(("local", name));
-            assert_eq!(of(&apps, maker), Some("local"));
-            apps.pop();
-        }
-        apps.push(("local", "Codex"));
-        apps.push(("OpenAI.Codex_2p2nqsd0c76g0!App", "ChatGPT"));
-        assert_eq!(of(&apps, maker), Some("OpenAI.Codex_2p2nqsd0c76g0!App"));
-    }
-    #[test]
-    fn plans_have_the_names_they_are_sold_under() {
-        let of = |j: &str| claude_plan(j).unwrap_or_default();
-        assert_eq!(of(r#"{"loggedIn":true,"subscriptionType":"max","planTier":"max_5x"}"#), "Max 5x");
-        assert_eq!((of(r#"{"subscriptionType":"pro"}"#), of(r#"{"subscriptionType":"max","planTier":null}"#)), ("Pro".into(), "Max".into()));
-        assert_eq!((claude_plan("{}"), claude_plan("Not logged in")), (None, None));
-        let codex = |t: &str| super::codex(&CODEX.replace("prolite", t), 100).unwrap().plan;
-        assert_eq!((codex("prolite"), codex("pro"), codex("plus"), codex("team")), ("Pro 5x".into(), "Pro 20x".into(), "Plus".into(), "Team".into()));
     }
 }

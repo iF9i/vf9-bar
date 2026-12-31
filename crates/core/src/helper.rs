@@ -1,4 +1,4 @@
-//! The temperature of the processor without another monitoring program: what BirdBar and its helper (`birdbar-sensors.exe`, a
+//! The temperature of the processor without another monitoring program: what VF9 Bar and its helper (`vf9bar-sensors.exe`, a
 //! Windows service) have to agree on, and what the registers of processors say.
 //!
 //! The registers are described in AMD's Processor Programming References for the families 17h to 1Ah (SMN `THM_TCON_CUR_TMP`) and
@@ -6,14 +6,14 @@
 //! `MSR_TEMPERATURE_TARGET`). What AMD adds to some old models is from the driver `k10temp` of Linux.
 use crate::sensors::celsius;
 
-/// The program, next to BirdBar and in the folder of its own.
-pub const EXE: &str = "birdbar-sensors.exe";
+/// The program, next to VF9 Bar and in the folder of its own.
+pub const EXE: &str = "vf9bar-sensors.exe";
 /// The name of the service.
-pub const SERVICE: &str = "BirdBarSensors";
+pub const SERVICE: &str = "VF9BarSensors";
 /// The memory it shares: `HEAD`, then what `pack` makes. Everybody at the computer may read it.
-pub const MEMORY: &str = r"Global\BirdBarSensors";
+pub const MEMORY: &str = r"Global\VF9BarSensors";
 /// The event that asks it for a reading. That is all it can be asked.
-pub const WAKE: &str = r"Global\BirdBarSensorsWake";
+pub const WAKE: &str = r"Global\VF9BarSensorsWake";
 /// How the memory is laid out. A helper with another number has to be replaced, which takes an administrator, so it only changes when it must.
 pub const FORMAT: u32 = 1;
 const MARK: u32 = u32::from_le_bytes(*b"BBSe");
@@ -46,7 +46,7 @@ pub enum Trouble {
     Virtual,
     /// The registers hold nothing that could be a temperature.
     Reading,
-    /// The helper does not start. It cannot say so itself, so only BirdBar uses this one.
+    /// The helper does not start. It cannot say so itself, so only VF9 Bar uses this one.
     Silent,
 }
 impl Trouble {

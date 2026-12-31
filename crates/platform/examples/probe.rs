@@ -24,11 +24,11 @@ fn main() {
             }
             "wins" => {
                 let l = wins::Lister::default();
-                for w in l.list() {
-                    println!("{} [{}] {} min={} full={:?}", w.title.chars().take(24).collect::<String>(), w.aumid, w.exe, w.minimized, wins::fullscreen(w.hwnd));
+                for (w, aside) in l.list(false) {
+                    println!("{} [{}] {} min={} full={:?} left out={aside:?}", w.title.chars().take(24).collect::<String>(), w.aumid, w.exe, w.minimized, wins::fullscreen(w.hwnd));
                 }
                 let t = Instant::now();
-                l.list();
+                l.list(false);
                 println!("second listing {:?}", t.elapsed());
             }
             "apps" => {
@@ -49,7 +49,7 @@ fn main() {
                     apps::taskbar_pins().into_iter().map(|p| p.id).chain(apps::installed().into_iter().rev().take(std::env::var("ICONS").ok().and_then(|n| n.parse().ok()).unwrap_or(24)).map(|a| a.id))
                 {
                     let t = Instant::now();
-                    println!("{id}: {:?} {:?}", apps::icon(&id, 64), t.elapsed());
+                    println!("{id}: {:?} {:?}", apps::icon(&id, 64, false), t.elapsed());
                 }
             }
             "audio" => {
@@ -63,35 +63,25 @@ fn main() {
                 let _tx = media::start(show("track"), show("players"));
                 wait(900);
             }
-            "spotify" => {
-                let tx = spotify::start(std::sync::Arc::new(|e| match e {
-                    spotify::Event::Library(_, l) => println!("{} playlists and folders, {} with a cover", l.len(), l.iter().filter(|i| i.cover.is_some()).count()),
-                    spotify::Event::Songs(_, s) => println!("songs: {:?}", s.map(|s| s.len())),
-                    e => println!("{e:?}"),
-                }));
-                let _ = tx.send(spotify::Cmd::Look(1, false));
-                let _ = tx.send(spotify::Cmd::Songs(1, smooth_core::music::Place::Queue, false));
-                wait(5000);
-                // The volume of Spotify itself, and of any other program named after it.
-                for (n, app) in std::env::args().skip(2).enumerate() {
-                    let _ = tx.send(spotify::Cmd::Volume(n as u64, app, n == 0, smooth_core::music::Adjustment::Read));
-                    wait(700);
-                }
-            }
             "net" => {
-                let tx = net::start(show("net"));
+                let tx = net::start(show("net"), show("device"));
                 let _ = tx.send(net::Cmd::Scan);
                 let _ = tx.send(net::Cmd::Devices);
                 wait(4000);
             }
-            // The second look knows whom to ask.
-            "batteries" => {
-                let mut links = batteries::Links::default();
-                for _ in 0..2 {
-                    let t = Instant::now();
-                    let all = batteries::look(&mut links);
-                    println!("{:?} in {:?}", all.iter().map(|d| (&d.name, d.kind, d.level, d.power, d.asleep)).collect::<Vec<_>>(), t.elapsed());
-                }
+            // Without their names, so that the answer can be shown to somebody else.
+            "devices" => {
+                let one = |d: &net::Bluetooth| println!("  {:?}, connected: {}, battery: {:?}", d.kind, d.connected, d.battery);
+                let t = Instant::now();
+                let list = std::sync::Arc::new(move |n: net::Net| {
+                    println!("{} devices after {:?}", n.devices.len(), t.elapsed());
+                    n.devices.iter().for_each(one);
+                });
+                let tx = net::start(list, show("one came or left"));
+                let _ = tx.send(net::Cmd::Devices);
+                wait(3000);
+                let _ = tx.send(net::Cmd::WatchDevices(true));
+                wait(3000);
             }
             "power" => {
                 println!("{:?} {:?}", power::battery(), power::mode());
@@ -102,33 +92,14 @@ fn main() {
             }
             "stats" => {
                 let mut s = stats::Sampler::default();
-                let ask = stats::Ask { disks: true, disk_activity: true, disk_heat: true, sensors: true, clock: true, gpu: true, top_memory: true, top_processor: true, top_gpu: true };
-                s.sample(ask);
-                s.tops(5, ask);
+                let ask = stats::Ask { disks: true, disk_activity: true, gpu: true, celsius: true, ..Default::default() };
+                s.sample(&ask);
+                s.top(5, stats::By::Cpu, &Default::default());
                 wait(500);
                 let t = Instant::now();
-                println!("{:?} in {:?}", s.sample(ask), t.elapsed());
+                println!("{:?} in {:?}", s.sample(&ask), t.elapsed());
                 let t = Instant::now();
-                println!("{:#?} in {:?}", s.tops(4, ask), t.elapsed());
-            }
-            // No names, no letters of anything but drives, and nothing is judged for good: heat takes two looks, a restart a day.
-            "checks" => {
-                fn timed<T: std::fmt::Debug>(what: &str, f: impl Fn() -> T) {
-                    let t = Instant::now();
-                    let v = f();
-                    println!("{what}: {v:?} in {:?}", t.elapsed());
-                }
-                timed("drives", || checks::drives(true));
-                timed("heat alone", || checks::drives(false));
-                timed("system drive", || checks::system().map(|s| format!("{} GB of {} GB free", s.free >> 30, s.total >> 30)));
-                timed("screens", || checks::screens().iter().map(|s| (s.hz, s.best)).collect::<Vec<_>>());
-                timed("memory", checks::memory);
-                timed("blue screens", checks::blue_screens);
-                timed("restart", checks::restart);
-                let on = smooth_core::config::PcAlerts { restart: true, ..Default::default() };
-                let (found, mut watch) = (checks::look(smooth_core::pc_alerts::Scope::All, &on), smooth_core::pc_alerts::Watch::default());
-                watch.look(smooth_core::pc_alerts::Scope::All, &found, util::now());
-                println!("would tell: {:?}", watch.list().map(|a| a.key.split('-').next().unwrap_or_default()).collect::<Vec<_>>());
+                println!("{:#?} in {:?}", s.top(4, stats::By::Cpu, &Default::default()), t.elapsed());
             }
             "clip" => println!(
                 "{}",
@@ -156,11 +127,10 @@ fn main() {
                     println!("  elsewhere: {} in {:?}", files::elsewhere(q, 8).len(), t.elapsed());
                 }
             }
-            // An app id, then the files.
-            "open" => {
-                let v: Vec<String> = std::env::args().skip(2).collect();
-                println!("{}", apps::open_files(&v[0], "", &v[1..]));
-                break;
+            // Time to switch to Xbox mode and back.
+            "xbox" => {
+                wins::watch_xbox(show("xbox mode"));
+                wait(60000);
             }
             "tidy" => util::give_back(),
             // Time to look at the process from outside.
@@ -192,31 +162,6 @@ fn main() {
             "privacy" => {
                 privacy::watch(show("in use"));
                 wait(200);
-            }
-            // The services that are on this PC, or the ones named after it: percentages and times only.
-            "ai" => {
-                use smooth_core::usage::Service;
-                let named: Vec<String> = std::env::args().skip(2).collect();
-                let asked = Service::ALL.iter().copied().filter(|s| if named.is_empty() { ai::here(*s) } else { named.iter().any(|id| id == s.id()) });
-                std::thread::scope(|scope| {
-                    for s in asked {
-                        scope.spawn(move || {
-                            let r = ai::read(s);
-                            let t = t.elapsed();
-                            let Ok(all) = r else { return println!("{}: {:?} in {t:?}", s.name(), r.err()) };
-                            println!("{} in {t:?}", s.name());
-                            for p in all {
-                                println!("  {} [{}] resets left {}", p.id, p.plan, p.spare);
-                                for w in &p.windows {
-                                    let left = if w.resets_at > 0 { smooth_core::date::span(w.resets_at - util::now()) } else { "-".into() };
-                                    println!("    {:?} of {}: {:.1}% used, starts over in {left}", w.label, smooth_core::date::span(w.length), w.used);
-                                }
-                                println!("    a message now: {:?}", smooth_core::warmup::may(&p, None, util::now()));
-                            }
-                        });
-                    }
-                });
-                break;
             }
             _ => println!("unknown"),
         }

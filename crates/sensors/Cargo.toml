@@ -1,0 +1,17 @@
+[package]
+name = "vf9bar-sensors"
+description = "The temperature helper of VF9 Bar: a Windows service that reads one number and shares it"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+authors.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+smooth-core.workspace = true
+smooth-platform.workspace = true
+windows.workspace = true
+
+[build-dependencies]
+winresource = "0.1"

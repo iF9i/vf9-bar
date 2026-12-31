@@ -1,4 +1,4 @@
-# Makes the setup from a program that is already built.
+# Makes the setup from a program that is already built, with vf9bar-sensors.exe next to it.
 param([string]$Exe = '..\target\release\vf9bar.exe')
 $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe", "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe" | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $iscc) {

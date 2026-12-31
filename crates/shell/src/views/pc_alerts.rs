@@ -5,7 +5,7 @@ use crate::ui::*;
 use smooth_compose::painter::Shared;
 use smooth_core::config::Island;
 use smooth_core::date::Date;
-use smooth_core::i18n::{capital, day_month, plural, tr, whole};
+use smooth_core::i18n::{capital, long_date, plural, together, tr};
 use smooth_core::pc_alerts::{About, Alert};
 use smooth_core::rect;
 
@@ -25,9 +25,9 @@ fn fill(text: &str, with: &[&str]) -> String {
 }
 
 pub fn words(st: &State, a: &Alert) -> Words {
-    let disk = |letters: &[char]| whole(letters.iter().map(|l| format!("{l}:")).collect::<Vec<_>>().join(", "));
-    let warm = |t| whole(degrees(st, t));
-    let hz = |n: u32| whole(format!("{n} Hz"));
+    let disk = |letters: &[char]| together(letters.iter().map(|l| format!("{l}:")).collect::<Vec<_>>().join(", "));
+    let warm = |t| together(degrees(st, t));
+    let hz = |n: u32| together(format!("{n} Hz"));
     let say = |title, fact, advice, page| Words { title, fact, advice, page };
     match &a.about {
         About::Trouble { drive, .. } => {
@@ -44,24 +44,24 @@ pub fn words(st: &State, a: &Alert) -> Words {
         }
         About::BlueScreens(c) => say(
             plural(c.count as u64, "blue screen in the last 30 days", "blue screens in the last 30 days"),
-            fill(tr("The last one was on {}"), &[&day_month(Date::of(smooth_platform::util::to_local(c.last)))]),
+            fill(tr("The last one was on {}"), &[&long_date(Date::of(smooth_platform::util::to_local(c.last)))]),
             tr("Usually a driver is behind it. Look for newer ones."),
             "ms-settings:windowsupdate-optionalupdates",
         ),
         About::Memory(r) => say(
             tr("Your memory can run faster").into(),
-            fill(tr("It runs at {} and can do {}"), &[&r.now.to_string(), &whole(format!("{} MT/s", r.can))]),
+            fill(tr("It runs at {} and can do {}"), &[&r.now.to_string(), &together(format!("{} MT/s", r.can))]),
             tr("Turn on XMP or EXPO in the BIOS. Advanced startup takes you there."),
             "ms-settings:recovery",
         ),
         About::RefreshRate { name, hz: now, best } => say(
             fill(tr("Your screen can do {}"), &[&hz(*best)]),
-            if name.is_empty() { fill(tr("It runs at {}"), &[&hz(*now)]) } else { fill(tr("{} runs at {}"), &[&whole(name.clone()), &hz(*now)]) },
+            if name.is_empty() { fill(tr("It runs at {}"), &[&hz(*now)]) } else { fill(tr("{} runs at {}"), &[&together(name.clone()), &hz(*now)]) },
             tr("Choose the higher refresh rate in the settings."),
             "ms-settings:display-advanced",
         ),
         About::Battery { name, level, .. } => {
-            say(fill(tr("Low battery: {}"), &[&whole(name.clone())]), capital(&fill(tr("{} left"), &[&smooth_core::i18n::percent(*level)])), tr("Charge it soon."), "")
+            say(fill(tr("Low battery: {}"), &[&together(name.clone())]), capital(&fill(tr("{} left"), &[&smooth_core::i18n::percent(*level)])), tr("Charge it soon."), "")
         }
         About::Restart => say(tr("Windows is waiting for a restart").into(), tr("An update is waiting to finish").into(), tr("Use Restart, not Shut down."), "ms-settings:windowsupdate"),
     }
@@ -92,7 +92,7 @@ fn card(sh: &Shared, w: &Words, width: f32) -> f32 {
 /// The room all of them take.
 pub fn height(st: &State, sh: &Shared, width: f32) -> f32 {
     let height: f32 = st.pc.list().map(|a| card(sh, &words(st, a), width) + GAP).sum();
-    if st.home_notes().is_empty() {
+    if !st.cfg.home.notifications || st.notes.is_empty() {
         (height - GAP).max(0.0)
     } else {
         height
@@ -114,7 +114,7 @@ pub fn draw(ui: &mut Ui, a: &mut smooth_core::Rect) {
         let (label, act) = if w.page.is_empty() { (tr("Show batteries"), Act::Open(What::Widget(Island::Batteries))) } else { (tr("Windows settings"), Act::Url(w.page.into())) };
         let foot = q.cut_bottom(BUTTON);
         ui.para(&text, q, ty::SMALL, c.dim);
-        ui.button(rect(foot.x, foot.y, ui.button_width(None, label), BUTTON), None, label, Kind::Normal, act).detail = format!("{}. {text}", w.title);
+        ui.button(rect(foot.x, foot.y, ui.p.measure(label, ty::BODY, 600) + 32.0, BUTTON), None, label, Kind::Normal, act).detail = format!("{}. {text}", w.title);
     }
 }
 

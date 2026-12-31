@@ -2,10 +2,24 @@
 //! or a button on a headset does, and then both the bubble and the pill would have something to say.
 use std::time::{Duration, Instant};
 
+pub const ISLAND: &str = "XamlExplorerHostIslandWindow";
+pub const LEGACY: &str = "NativeHWNDHost";
+pub const DIRECT_UI: &str = "DirectUIHWND";
+
+/// Task View and Alt+Tab share the Windows 11 host but cover much more of the screen.
+pub fn small((w, h): (i32, i32), (sw, sh): (i32, i32)) -> bool {
+    w > 0 && h > 0 && w * 3 < sw && h * 6 < sh
+}
+
+/// Windows 10 has a vertical slider and can attach media controls. The Windows 11 size test would exclude both.
+pub fn legacy(host: &str, child: &str, owner: &str) -> bool {
+    host == LEGACY && child == DIRECT_UI && ["explorer", "ShellExperienceHost"].iter().any(|name| owner.eq_ignore_ascii_case(name))
+}
+
 /// Windows uses the same window for the brightness and more. It is about the volume when that changed at the same time.
 const TOGETHER: Duration = Duration::from_millis(400);
 /// A gesture goes on for a while, and at its end, all the way up or down, nothing changes any more.
-const GOES_ON: Duration = Duration::from_millis(1500);
+pub const GOES_ON: Duration = Duration::from_millis(1500);
 
 /// Which of the two comes first is up to chance, so both are remembered.
 #[derive(Debug, Default)]
@@ -36,9 +50,40 @@ impl Bubble {
     }
 }
 
+/// Whether the window that has just opened, and that nobody can see yet, is about the brightness, so that the pill says it. A
+/// brightness that changes by itself has no window. `told`: how long ago it has changed, `taken`: how long ago the pill last
+/// said so, `ends`: it can go no further. `size` is that of the window at 100 % scaling.
+pub fn brightness(told: Option<Duration>, taken: Option<Duration>, ends: bool, size: (f32, f32)) -> bool {
+    let within = |t: Option<Duration>, d| t.is_some_and(|t| t <= d);
+    // With a slider and nothing else. Of a key at one of the two ends nothing is heard, but the window is there.
+    let slider = (160.0..=220.0).contains(&size.0) && (55.0..=67.0).contains(&size.1);
+    within(told, TOGETHER) || slider && (ends || within(taken, GOES_ON))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn windows_10_host_and_direct_child_belong_to_the_shell() {
+        assert!(legacy("NativeHWNDHost", "DirectUIHWND", "Explorer"));
+        assert!(legacy("NativeHWNDHost", "DirectUIHWND", "ShellExperienceHost"));
+        assert!(!legacy("NativeHWNDHost", "DirectUIHWND", "other"));
+        assert!(!legacy("NativeHWNDHost", "Button", "explorer"));
+        assert!(!legacy("CabinetWClass", "DirectUIHWND", "explorer"));
+        assert!(!legacy(ISLAND, "DirectUIHWND", "explorer"));
+    }
+    #[test]
+    fn only_the_brightness_stays_unseen() {
+        let (slider, other) = ((192.0, 61.0), (260.0, 61.0));
+        let ago = |ms| Some(Duration::from_millis(ms));
+        assert!(brightness(ago(20), None, false, slider));
+        assert!(brightness(ago(5000), None, true, slider), "a key at the end");
+        assert!(brightness(ago(900), ago(900), false, slider), "one after the other");
+        assert!(!brightness(ago(5000), ago(5000), false, slider), "the volume");
+        for ends in [true, false] {
+            assert!(!brightness(None, None, ends, other), "flight mode");
+        }
+    }
     fn at(start: Instant, ms: u64) -> Instant {
         start + Duration::from_millis(ms)
     }

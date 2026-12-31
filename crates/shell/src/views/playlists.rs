@@ -4,7 +4,7 @@ use crate::icons::COVER;
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::i18n::tr;
-use smooth_core::music::{inside, Access, Item, Kind as Is, Place, Song};
+use smooth_core::music::{Access, Item, Kind as Is, Place, Song};
 use smooth_core::{rect, Rect};
 
 /// How many rows stand in for songs that are still on their way.
@@ -45,17 +45,42 @@ pub fn from_spotify(app: &str) -> bool {
 
 pub fn choices(st: &State) -> [(&'static str, bool, Change); 3] {
     use smooth_core::config::PlaylistOrder::*;
-    [(tr("Like Spotify"), Spotify), (tr("A to Z"), Name), (tr("My order"), Own)].map(|(label, order)| (label, st.cfg.home.playlist_order == order, Change::new(move |c| c.home.playlist_order = order)))
+    [(tr("Like Spotify"), Spotify), (tr("A to Z"), Name), (tr("My order"), Own)]
+        .map(|(label, order)| (label, st.cfg.home.playlist_order == order, std::rc::Rc::new(move |c: &mut smooth_core::config::Config| c.home.playlist_order = order) as Change))
 }
 
 pub fn list(st: &State) -> Vec<&Item> {
     let m = &st.music;
-    m.place.folder().map_or_else(Vec::new, |f| m.order.list(&m.library, f, st.cfg.home.playlist_order))
+    let mut rows = m.place.folder().map_or_else(Vec::new, |f| m.order.list(&m.library, f, st.cfg.home.playlist_order));
+    let query = st.draft(Field::PlaylistSearch);
+    if !query.is_empty() {
+        rows.retain(|i| smooth_core::search::mentions(query, &[&i.name]));
+    }
+    rows
 }
 
-fn found<'a>(st: &'a State, folder: &'a str) -> impl Iterator<Item = &'a Item> {
-    inside(&st.music.library, folder)
+pub fn songs_found(st: &State) -> Vec<&Song> {
+    let q = st.draft(Field::PlaylistSearch);
+    st.music.songs.iter().flatten().filter(|s| q.is_empty() || smooth_core::search::mentions(q, &[&s.name, &s.artist])).collect()
 }
+pub fn height(st: &State) -> f32 {
+    match rows(st) {
+        0 if st.music.loading => WAITING as f32 * ROW,
+        0 => 150.0,
+        n => 34.0 + GAP + n as f32 * ROW,
+    }
+}
+pub fn panel(ui: &mut Ui, mut r: Rect) {
+    if ui.st.music.access == Access::Ready && !ui.st.music.loading {
+        ui.field(r.cut_top(34.0), Field::PlaylistSearch, tr("Search"), Some(g::SEARCH), 13.0);
+        r.cut_top(GAP);
+    }
+    match rows(ui.st) {
+        0 => empty(ui, r),
+        n => ui.out.body = Some((r, n as f32 * ROW)),
+    }
+}
+
 /// With the line at the top: what plays next, or the way back.
 pub fn rows(st: &State) -> usize {
     let m = &st.music;
@@ -64,39 +89,38 @@ pub fn rows(st: &State) -> usize {
     }
     1 + match &m.place {
         Place::Top if m.library.is_empty() => 3,
-        Place::Top => found(st, "").count(),
-        Place::Folder(f) => found(st, f).count(),
+        Place::Top | Place::Folder(_) => list(st).len().max(1),
         // Room for a word when there are none.
         Place::Playlist(_) | Place::Queue if m.songs.is_none() && !m.failed => WAITING,
-        Place::Playlist(_) | Place::Queue => m.songs.as_ref().map_or(1, |s| s.len().max(1)),
+        Place::Playlist(_) | Place::Queue => songs_found(st).len().max(1),
     }
 }
 
 /// Rows until the first playlists or songs are there.
 fn first(ui: &mut Ui, mut a: Rect) {
     ui.waits(a);
-    let mut n = 0;
-    while a.h >= ROW - 1.0 {
-        ui.bones(a.cut_top(ROW).inset(6.0, 0.0), 34.0, 1 + (ui.st.music.place != Place::Top) as usize, n);
-        n += 1;
+    for n in 0..(a.h / ROW) as usize {
+        ui.bones(a.cut_top(ROW), 34.0, 2, n);
     }
 }
 
 /// When there is nothing to list.
 pub fn empty(ui: &mut Ui, r: Rect) {
     let m = &ui.st.music;
-    if m.loading && !m.opening {
+    if m.loading {
+        if m.opening {
+            ui.say(r, tr("Spotify is starting").into());
+        }
         return first(ui, r);
     }
     let (title, sub, open) = match m.access {
-        _ if m.opening => (tr("Spotify is starting"), "", None),
         Access::Closed | Access::None => (tr("Spotify is closed"), tr("Open it to see your playlists"), Some(tr("Open Spotify"))),
         Access::SignedOut => (tr("Nobody is signed in to Spotify"), tr("Sign in there to see your playlists"), Some(tr("Open Spotify"))),
         Access::Ready => (tr("No playlists yet"), tr("Those you make in Spotify show up here"), None),
     };
     if r.h < 78.0 + if open.is_some() { 40.0 } else { 0.0 } {
         if let Some(label) = open {
-            ui.button(r.center(ui.button_width(None, label), r.h.min(32.0)), None, label, Kind::Normal, Act::OpenSpotify);
+            ui.button(r.center(ui.button_width(label), r.h.min(32.0)), None, label, Kind::Normal, Act::OpenSpotify);
         } else {
             ui.center(title, r, ty::BODY, 600, ui.c.dim);
         }
@@ -104,11 +128,11 @@ pub fn empty(ui: &mut Ui, r: Rect) {
     }
     let Some(label) = open else { return ui.empty(r, g::LIST, title, sub) };
     ui.empty(rect(r.x, r.y, r.w, r.h - 40.0), g::LIST, title, sub);
-    let w = ui.button_width(None, label);
+    let w = ui.button_width(label);
     ui.button(rect(r.cx() - w / 2.0, r.bottom() - 44.0, w, 32.0), None, label, Kind::Normal, Act::OpenSpotify);
 }
 
-pub fn body(ui: &mut Ui, mut a: Rect) {
+pub fn body(ui: &mut Ui, mut a: Rect, player: bool) {
     let st = ui.st;
     let m = &st.music;
     if rows(st) == 0 {
@@ -132,12 +156,12 @@ pub fn body(ui: &mut Ui, mut a: Rect) {
             if m.library.is_empty() {
                 empty(ui, a.cut_top(3.0 * ROW));
             } else {
-                paint_list(ui, a);
+                paint_list(ui, a, player);
             }
         }
         Place::Folder(f) => {
             back(ui, first, name(st, f), None);
-            paint_list(ui, a);
+            paint_list(ui, a, player);
         }
         Place::Playlist(p) => {
             back(ui, first, name(st, p), Some(p));
@@ -166,15 +190,15 @@ fn next_up_is_available_even_without_playlists() {
 
 /// A row to click, and what is left of it for its content.
 fn line(ui: &mut Ui, mut r: Rect, label: &str, act: Act) -> Rect {
-    ui.spot(rect(r.x, r.y + 1.0, r.w, r.h - 2.0), label, round::CONTROL, act);
+    ui.spot(rect(r.x, r.y + 1.0, r.w, r.h - 2.0), label, round::SMALL, act);
     r.cut_left(6.0);
     r
 }
 fn tile(ui: &Ui, r: &mut Rect, glyph: char) {
     let q = r.cut_left(34.0).center(34.0, 34.0);
-    ui.p.fill(q, 9.0, ui.c.track);
+    ui.p.fill(q, round::SMALL, ui.c.track);
     ui.p.icon(glyph, q, 14.0, ui.c.dim);
-    r.cut_left(10.0);
+    r.cut_left(GAP);
 }
 fn play(ui: &mut Ui, r: &mut Rect, uri: &str, what: &str) {
     let b = r.cut_right(34.0).center(30.0, 30.0);
@@ -188,13 +212,16 @@ fn back(ui: &mut Ui, mut r: Rect, title: &str, plays: Option<&str>) {
     if let Some(uri) = plays {
         play(ui, &mut r, uri, title);
     }
-    ui.text(title, r, ty::HEAD, 600, ui.c.text);
+    ui.text(title, r, 14.0, 600, ui.c.text);
 }
 
-fn paint_list(ui: &mut Ui, mut a: Rect) {
+fn paint_list(ui: &mut Ui, mut a: Rect, player: bool) {
     let st = ui.st;
     let mut rows = list(st);
-    let held = st.music.dragging.as_ref().and_then(|d| {
+    if rows.is_empty() {
+        return ui.center(tr("Nothing here"), a.cut_top(ROW), ty::BODY, 400, ui.c.dim);
+    }
+    let held = st.music.dragging.as_ref().filter(|d| d.player == player).and_then(|d| {
         let from = rows.iter().position(|i| i.uri == d.uri)?;
         smooth_core::layout::move_item(&mut rows, from, d.to);
         Some((d, *rows.get(d.to)?))
@@ -207,7 +234,7 @@ fn paint_list(ui: &mut Ui, mut a: Rect) {
     }
     if let Some((d, i)) = held {
         let r = rect(a.x, d.y, a.w, ROW);
-        ui.p.fill(r, round::CONTROL, ui.c.solid);
+        ui.p.fill(r, 10.0, ui.c.track);
         row(ui, r, i);
     }
 }
@@ -225,6 +252,9 @@ fn row(ui: &mut Ui, r: Rect, i: &Item) {
         Is::Playlist => play(ui, &mut r, &i.uri, &i.name),
     }
     ui.text(&i.name, r, ty::BODY, 400, ui.c.text);
+    if !ui.st.draft(Field::PlaylistSearch).is_empty() {
+        return;
+    }
     for spot in &mut ui.out.spots[start..] {
         spot.drag = Some(i.uri.clone());
         spot.alt = Act::Open(What::Menu(Menu::MovePlaylist(i.uri.clone())));
@@ -234,8 +264,8 @@ fn row(ui: &mut Ui, r: Rect, i: &Item) {
 fn picture(ui: &Ui, r: &mut Rect, url: Option<&String>, fallback: char) {
     match url.filter(|_| ui.p.sees(*r)).and_then(|u| ui.st.icon(&format!("{COVER}{u}"))) {
         Some(b) => {
-            ui.p.image(&b, r.cut_left(34.0).center(34.0, 34.0), 9.0, 1.0);
-            r.cut_left(10.0);
+            ui.p.image(&b, r.cut_left(34.0).center(34.0, 34.0), round::SMALL, 1.0);
+            r.cut_left(GAP);
         }
         None => tile(ui, r, fallback),
     }
@@ -255,7 +285,11 @@ fn songs(ui: &mut Ui, mut a: Rect) {
     let on = st.track.as_ref().filter(|t| from_spotify(&t.app));
     // Its own card has the same colour, and light glass leaves little between the two.
     let tint = music_color(st).mix(c.text, if c.dark { 0.0 } else { 0.5 });
-    for s in st.music.songs.iter().flatten() {
+    let songs = songs_found(st);
+    if songs.is_empty() {
+        return ui.center(tr("Nothing here"), a.cut_top(ROW), ty::BODY, 400, c.faint);
+    }
+    for s in songs {
         let Song { uri, name, artist } = s;
         let r = a.cut_top(ROW);
         let mut r = line(ui, r, &format!("{}: {name}. {artist}", tr("Play")), Act::PlaySong(uri.clone()));
@@ -263,7 +297,22 @@ fn songs(ui: &mut Ui, mut a: Rect) {
         r.cut_right(8.0);
         // By its name: the player does not tell which one of Spotify's it is.
         let playing = on.is_some_and(|t| t.title == *name && (t.artist.is_empty() || artist.contains(&t.artist) || t.artist.contains(artist.as_str())));
-        ui.text(name, rect(r.x, r.y + 5.0, r.w, 20.0), ty::BODY, if playing { 600 } else { 400 }, if playing { tint } else { c.text });
+        ui.text(name, rect(r.x, r.y + 5.0, r.w, 20.0), 13.0, if playing { 600 } else { 400 }, if playing { tint } else { c.text });
         ui.text(artist, rect(r.x, r.y + 24.0, r.w, 16.0), ty::CAPTION, 400, c.dim);
     }
+}
+
+#[test]
+fn search_matches_the_displayed_list_and_songs() {
+    let mut st = crate::ui::tests::state();
+    st.music.access = Access::Ready;
+    st.music.library = ["Night drive", "Focus"].map(|s| Item { uri: s.into(), name: s.into(), parent: String::new(), kind: Is::Playlist, cover: None }).into();
+    st.drafts.insert(Field::PlaylistSearch, smooth_core::edit::TextBox::new("nigh"));
+    assert_eq!(list(&st)[0].name, "Night drive");
+    assert_eq!(rows(&st), 2);
+    st.music.place = Place::Queue;
+    st.music.songs = Some(["Quiet", "Night"].map(|s| Song { uri: s.into(), name: s.into(), artist: "Ava".into() }).into());
+    st.drafts.insert(Field::PlaylistSearch, smooth_core::edit::TextBox::new("ava nigh"));
+    assert_eq!(songs_found(&st).len(), 1);
+    assert_eq!(songs_found(&st)[0].name, "Night");
 }

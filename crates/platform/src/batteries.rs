@@ -1,6 +1,6 @@
-//! The batteries of wireless devices: those behind a receiver of Logitech, and those Windows knows from Bluetooth.
+//! The batteries of wireless devices: those behind a receiver of Logitech, or on a cable.
 //! Devices are only asked, never set, and nothing stays open between two looks.
-use crate::{net, Post};
+use crate::Post;
 use smooth_core::batteries::{once, Device};
 use smooth_core::hidpp::{answer, Answer, Link, Wire};
 use std::collections::BTreeMap;
@@ -28,9 +28,9 @@ pub fn start(post: Post<(u64, Vec<Device>)>) -> Sender<u64> {
 }
 
 /// What was learnt about each connection, so that a level takes a single question the next time.
-pub type Links = BTreeMap<String, Link>;
+type Links = BTreeMap<String, Link>;
 
-pub fn look(links: &mut Links) -> Vec<Device> {
+fn look(links: &mut Links) -> Vec<Device> {
     let ports = ports();
     links.retain(|key, _| ports.contains_key(key));
     let mut all = vec![];
@@ -39,10 +39,6 @@ pub fn look(links: &mut Links) -> Vec<Device> {
             all.extend(links.entry(key.clone()).or_default().read(&mut wires, key));
         }
     }
-    all.extend(net::paired().into_iter().filter(|b| b.connected).filter_map(|b| {
-        let id = format!("bluetooth:{}", if b.id.is_empty() { &b.name } else { &b.id });
-        Some(Device { id, level: b.battery?, name: b.name, kind: b.kind, ..Default::default() })
-    }));
     once(all)
 }
 

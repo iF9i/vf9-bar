@@ -1,4 +1,5 @@
 //! A new version: what is new in it, and the button that brings it.
+use super::welcome::mark;
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
@@ -6,10 +7,10 @@ use smooth_core::i18n::tr;
 use smooth_core::release::{Note, Release, Version};
 use smooth_core::{rect, Rect};
 
-pub const W: f32 = 440.0;
-pub const PAD: f32 = 22.0;
-pub const HEAD: f32 = 46.0;
-pub const FOOT: f32 = 38.0;
+pub(super) const W: f32 = 440.0;
+pub(super) const PAD: f32 = 22.0;
+pub(super) const HEAD: f32 = 46.0;
+pub(super) const FOOT: f32 = 38.0;
 /// The notes scroll when there are more than fit in here.
 const NOTES: f32 = 280.0;
 
@@ -50,8 +51,9 @@ pub fn draw(ui: &mut Ui) {
     let mut a = ui.p.area().inset(PAD, PAD);
     a.h += 4.0;
     let mut head = a.cut_top(HEAD);
-    ui.icon_button(head.cut_right(34.0).center(32.0, 32.0), g::CLOSE, tr("Close"), Act::Close);
-    logo(ui.p, c.text, head.cut_left(40.0).center(38.0, 38.0));
+    ui.icon_button(rect(head.right() - 26.0, head.y - 4.0, 30.0, 30.0), g::CLOSE, tr("Close"), Act::Close);
+    head.cut_right(34.0);
+    mark(ui, head.cut_left(40.0).center(38.0, 38.0));
     head.cut_left(14.0);
     let own = Version::own();
     let newer = u.newer().is_some();
@@ -65,15 +67,17 @@ pub fn draw(ui: &mut Ui) {
     let line = rect(head.x, head.y + 26.0, head.w, 18.0);
     if sub.is_empty() {
         ui.waits(line);
-        ui.bone(rect(line.x, line.cy() - 4.0, 150.0, 9.0));
+        ui.bone(rect(line.x, line.cy() - 5.0, 144.0, 10.0));
+    } else {
+        ui.text(&sub, line, ty::SMALL, 400, c.dim);
+        ui.say(head, format!("{} {shown}. {sub}", smooth_core::APP));
     }
-    ui.text(&sub, line, ty::SMALL, 400, c.dim);
 
     let mut foot = a.cut_bottom(FOOT);
     a.cut_bottom(18.0);
     if let Stage::Failed(e) = &u.stage {
         let r = a.cut_bottom(trouble(st, ui.p.shared()));
-        ui.para(e, rect(r.x, r.y + 16.0, r.w, r.h - 16.0), ty::SMALL, c.bad);
+        ui.para(e, rect(r.x, r.y + 16.0, r.w, r.h - 16.0), 12.5, c.bad);
     }
     if let Some(r) = &u.release {
         a.cut_top(16.0);
@@ -96,7 +100,8 @@ pub fn draw(ui: &mut Ui) {
         _ => None,
     };
     if let Some((v, label)) = part {
-        return ui.progress(foot, v, label);
+        progress(ui, foot, v, label);
+        return;
     }
     let mut last = |label: &str, kind, act| {
         let w = (ui.p.measure(label, ty::BODY, 600) + 36.0).max(92.0);
@@ -118,11 +123,25 @@ pub fn body(ui: &mut Ui) {
     for (n, at) in places(ui.p.shared(), r, w).0 {
         match n {
             Note::Head(t) => ui.text(t, at, ty::SMALL, 600, c.dim),
-            Note::Text(t) => drop(ui.para(t, at, ty::BODY, c.text)),
+            Note::Text(t) => drop(ui.para(t, at, 13.0, c.text)),
             Note::Item(t) => {
                 ui.p.circle(5.0, at.y + 9.0, 2.2, c.accent);
-                ui.para(t, at, ty::BODY, c.text);
+                ui.para(t, at, 13.0, c.text);
             }
         }
     }
+}
+
+pub(super) fn progress(ui: &mut Ui, r: smooth_core::Rect, v: f32, label: &str) {
+    let c = ui.c;
+    // The button has become as wide as the work is long, and fills up.
+    let done = r.w * v;
+    for (x, w, back, ink) in [(done, r.w - done, c.track, c.text), (0.0, done, c.accent, c.on_accent)] {
+        ui.p.clip(rect(r.x + x, r.y, w, r.h));
+        ui.p.fill(r, round::CONTROL, back);
+        ui.center(label, r, ty::BODY, 600, ink);
+        ui.p.unclip();
+    }
+    let s = ui.spot(r, label, round::CONTROL, Act::None);
+    (s.role, s.value, s.glow) = (Role::Progress, v, None);
 }

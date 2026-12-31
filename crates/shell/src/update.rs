@@ -33,9 +33,6 @@ pub fn installed() -> bool {
 }
 
 pub fn look(link: &Link) {
-    if !release::LOOKS {
-        return;
-    }
     let link = link.clone();
     thread("update", move || {
         link.send(Msg::Release(match web::get(&format!("https://api.github.com/repos/{REPO}/releases/latest")) {
@@ -75,7 +72,7 @@ fn keep(folder: &Path, bytes: &[u8], r: &Release) -> Result<PathBuf, String> {
 /// Nothing reaches the disk that is not exactly what was published.
 pub fn save(folder: &Path, name: &str, bytes: &[u8], size: u64, sum: &str) -> Result<PathBuf, String> {
     if bytes.len() as u64 != size || sha256(bytes) != sum {
-        return Err(tr("The download is not the published file").into());
+        return Err(tr("What arrived is not what was published").into());
     }
     let file = folder.join(name);
     let write = || {

@@ -13,7 +13,6 @@ use windows::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
 use windows::Win32::System::EventLog::*;
 use windows::Win32::System::Registry::HKEY_LOCAL_MACHINE;
 use windows::Win32::System::SystemInformation::*;
-use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_REMOTESESSION};
 
 /// Only what is switched on is looked at.
 pub fn look(scope: Scope, by: &PcAlerts) -> Found {
@@ -78,7 +77,7 @@ pub fn memory() -> Option<Ram> {
 pub fn screens() -> Vec<Screen> {
     /// `DISPLAYCONFIG_PATH_BOOST_REFRESH_RATE`: the rate is dynamic.
     const DYNAMIC: u32 = 0x10;
-    if power::battery().is_some_and(|b| !b.plugged) || unsafe { GetSystemMetrics(SM_REMOTESESSION) } != 0 {
+    if power::battery().is_some_and(|b| !b.plugged) || crate::util::remote_session() {
         return vec![];
     }
     // Windows 10 knows no dynamic rates, nor the question.

@@ -239,6 +239,21 @@ pub fn cover_range(scroll: f32, height: f32, row: f32, count: usize) -> std::ops
     first.saturating_sub(4).min(count)..end.saturating_add(2).min(count)
 }
 
+/// Fetch a shared cover once, even when the two lists overlap. Never request the gap between them.
+pub fn cover_rows(views: impl Iterator<Item = (f32, f32)>, row: f32, count: usize) -> Vec<usize> {
+    let mut rows: Vec<_> = views.flat_map(|(scroll, height)| cover_range(scroll, height, row, count)).collect();
+    rows.sort_unstable();
+    rows.dedup();
+    rows
+}
+
+#[test]
+fn two_playlist_views_can_overlap_or_be_far_apart() {
+    let rows = |offset| cover_rows([(offset, 50.0), (0.0, 50.0)].into_iter(), 10.0, 100);
+    assert_eq!(rows(20.0), (0..9).collect::<Vec<_>>());
+    assert_eq!(rows(970.0), (0..7).chain(93..100).collect::<Vec<_>>());
+}
+
 /// Keep misses too. Many songs share a cover, and some never have one.
 #[derive(Default)]
 pub struct Covers {
@@ -357,7 +372,7 @@ impl Order {
         match mode {
             PlaylistOrder::Spotify => {}
             PlaylistOrder::Name => {
-                let mut named: Vec<_> = rows.into_iter().map(|i| (i.kind == Kind::Playlist, crate::search::folded(&i.name), i)).collect();
+                let mut named: Vec<_> = rows.into_iter().map(|i| (i.kind == Kind::Playlist, crate::search::plain(&i.name), i)).collect();
                 named.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| by_name(&a.1, &b.1)));
                 rows = named.into_iter().map(|(_, _, i)| i).collect();
             }
@@ -490,7 +505,7 @@ mod tests {
     }
     #[test]
     fn broken_order_falls_back_to_spotify() {
-        let p = std::env::temp_dir().join(format!("birdbar-order-{}.json", std::process::id()));
+        let p = std::env::temp_dir().join(format!("vf9bar-order-{}.json", std::process::id()));
         std::fs::write(&p, "{oops").unwrap();
         let order: Order = crate::store::load(&p);
         std::fs::remove_file(p.with_extension("bad")).unwrap();

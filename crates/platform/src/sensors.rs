@@ -1,5 +1,5 @@
 //! Temperature and fan of the processor, from a program that reads them and is running already, or from our own helper if somebody has
-//! set it up (`birdbar-sensors.exe`, a Windows service). Of the two programs of others nothing is started or installed.
+//! set it up (`vf9bar-sensors.exe`, a Windows service). Of the two programs of others nothing is started or installed.
 use crate::util::reg_text;
 use smooth_core::helper::{self, driver, Cpu, Trouble};
 use smooth_core::release::Version;
@@ -26,7 +26,7 @@ pub enum Source {
     /// The helper is starting, or about to read.
     Waiting,
     NotSetUp,
-    /// The helper that is installed speaks another language than this BirdBar.
+    /// The helper that is installed speaks another language than this VF9 Bar.
     Outdated,
     Trouble(Trouble),
 }
@@ -85,7 +85,7 @@ impl Reader {
 /// Why it can never work on this computer, so that nobody is asked to install something for nothing. Automatic checks run in a virtual
 /// machine and want to see the setup all the same.
 fn never() -> Option<Trouble> {
-    Cpu::this().way().err().filter(|t| *t != Trouble::Virtual || std::env::var_os("BIRDBAR_TEST").is_none())
+    Cpu::this().way().err().filter(|t| *t != Trouble::Virtual || std::env::var_os("VF9BAR_TEST").is_none())
 }
 
 /// Our service, or `None` if it is not installed.
@@ -170,7 +170,7 @@ mod tests {
     use super::*;
     #[test]
     fn nothing_runs_under_that_name() {
-        assert_eq!(look(r"Local\BirdBarSensors-nobody"), None);
-        wake(r"Local\BirdBarSensorsWake-nobody");
+        assert_eq!(look(r"Local\VF9BarSensors-nobody"), None);
+        wake(r"Local\VF9BarSensorsWake-nobody");
     }
 }
