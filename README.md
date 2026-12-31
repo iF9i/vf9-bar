@@ -1,133 +1,108 @@
+<p align="center"><img src="docs/images/banner-ar.png" width="100%" alt="VF9 Bar"></p>
+<h1 align="center">VF9 Bar</h1>
+<p align="center">شريط زجاجي عائم ياخذ مكان شريط مهام ويندوز 11.<br>مجاني، مفتوح المصدر، بدون حساب.</p>
+<p align="center"><a href="https://github.com/iF9i/vf9-bar/releases/latest/download/VF9Bar-Setup.exe"><img src="docs/images/download-ar.svg" height="76" alt="حمّل VF9 Bar"></a></p>
+<p align="center"><a href="README.en.md"><b>English</b></a> · <a href="CHANGELOG.md">وش الجديد</a> · <a href="https://github.com/iF9i/vf9-bar/issues">بلّغ عن مشكلة</a> · <a href="https://vf9.dev/bar/">صفحتنا</a></p>
+
+<p align="center"><img src="docs/images/film-ar.gif" width="100%" alt="VF9 Bar: start and search, prayer times, quick settings and what you copied, opening above the bar"></p>
+
 <div dir="rtl">
-
-# VF9 Bar
-
-شريط زجاجي عائم ياخذ مكان شريط مهام ويندوز 11.
-
-![الشريط](docs/images/bar.png)
-
-**[⬇ تحميل ملف التثبيت](https://github.com/iF9i/vf9-bar/releases/latest)** · ويندوز 11 (64 بت) · مجاني ومفتوح المصدر
-
-<p>
-<img src="docs/images/home.png" alt="اللوحة الرئيسية" height="420">
-<img src="docs/images/prayer.png" alt="أوقات الصلاة" height="300">
-</p>
 
 ## من وين جبناه
 
-VF9 Bar **نسخة معدّلة** من [Smooth](https://github.com/fursonek/smooth) من fursonek والمساهمين. **أغلب العمل لهم**،
-والشكر لهم. ليست نسخة رسمية منهم، ولا تبلغهم بمشاكلها: بلّغ [هنا](https://github.com/iF9i/vf9-bar/issues).
+**أنا ما صنعت هذا البرنامج من الصفر.** أخذته من ناس نشروا شغلهم مفتوح المصدر، وعدّلت عليه:
 
-## شكر وحقوق
+| المشروع | وش أخذنا منه |
+|---|---|
+| [BirdBar](https://github.com/bbirdg/BirdBar) من BlackBird | **الأساس اللي بنينا عليه VF9 Bar**، وتحديثات أخذناها بعدين: تثبيت اللوحات، دمج أجزاء الشريط، تنبيهات الجهاز، قوائم Spotify، وغيرها |
+| [Smooth](https://github.com/fursonek/smooth) من fursonek والمساهمين | البرنامج الأصلي اللي BirdBar مبني عليه |
 
-**أنا ما صنعت هذا البرنامج.** صنعه أصحاب Smooth ونشروه مفتوح المصدر، فلهم الشكر على شغلهم وكرمهم.
-أنا عدّلت عليه اللي تحت، وأوعد بتعديلات أكثر كل ما سنحت لي الفرصة.
-
-- الطقس والبحث عن المدن من [Open-Meteo](https://open-meteo.com/) برخصة [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
-- الخطوط: Montserrat وAlexandria لأصحابها، برخصة SIL OFL.
-- مكتبات البرمجة ورخصها: [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt).
-
-## وش عدّلنا (2026-12-30)
-
-**في 1.8.2 (إصلاح)**
-- الضغط مرتين على الجزيرة الشفافة فوق نافذة مكبّرة ما عاد يصغّر النافذة.
-
-**في 1.8.1 (إصلاحات الجزيرة)**
-- الجزيرة المعتّمة ترجع بالضغط مرتين حتى لو الشريط اللي تحت مخفي.
-- الجزيرة تتعتّم فوق أي نافذة تحتها، مو بس النافذة الواصلة لأسفل الشاشة.
-- ضوء خفيف أعلى الشاشة لما تستدعي الجزيرة، مثل الشريط.
-- وصف «الاختفاء أثناء الألعاب» صار يقول وش يسوي بالضبط.
-
-**في 1.8.0 (الذاكرة وعلامة البداية)**
-- لوحة الذاكرة: نسبة وحجم كل برنامج، وسطر لويندوز والباقي، وتقفل البرنامج منها بعد سؤال تأكيد.
-- علامة زر البداية: شعار VF9 أو مربعات Smooth بلون الشريط، وصورتك الخاصة تبقى خيار.
-- الشاشات العريضة (21:9 وأعرض): الشريط يتوسّط كامل، ومن الإعدادات تختار.
-
-**في 1.7.0 (الجزيرة)**
-- خيار جديد: اللوحة الرئيسية تصير «جزيرة» فوق الشاشة. يبدأ مطفي، وتشغّله من الإعدادات ← الشريط ← الموضع ← الرئيسية ← جزيرة فوق (والشريط تحت).
-- فيها الوقت، وتتغير مع الموسيقى والإشعارات والصوت ولقطة الشاشة، وتنفتح على الرئيسية والإعدادات السريعة والحافظة والإشعارات.
-- تختار: لاصقة بالحافة أو عايمة، تنفتح بالتأشير أو بالضغط، وش يطلع عليها (التاريخ، البطارية، الصلاة القادمة)، وتبقى أو تختفي مع الشريط.
-- خيار يخليها تفسح للنوافذ المكبّرة، وترجع لما تقرّب المؤشر من أعلى الشاشة.
-
-**في 1.6.1 (إصلاحات)**
-- فتح وضع ما عاد يطفي «عدم الإزعاج» إذا أنت اللي شغّلته.
-- إذا شغّلت المقطع بنفسك وقت هدوء الصلاة ثم وقفته، ما عاد يشتغل لحاله بعدين.
-- إطفاء خيار هدوء الصلاة ينهي الهدوء على طول.
-- تغيير لغة البرنامج ما عاد يكرر الوضع لما تحفظه من جديد.
-- زر خلفية الوضع صار يقول لك إذا خلفيتك لون سادة بدل ما يسكت.
-- صفحة الإعدادات ما عاد تختفي إلا بزر X (أو لما يغطي الشاشة فيديو أو لعبة).
-
-**في 1.6.0**
-- دمجنا جديد المصدر (من أصحابه): شحن الأجهزة اللاسلكية، تثبيت اللوحات، دمج أجزاء الشريط، البحث في الإعدادات، تنبيهات الجهاز، حرارة الأقراص، قوائم Spotify، والمتبقي من اشتراكات أدوات الذكاء الاصطناعي.
-- التحديث التلقائي من إصدارات هذا المستودع فقط: يفحص مرة باليوم، ويثبّت بضغطة، ويتأكد من بصمة الملف.
-- الأوضاع (العمل، اللعب، المذاكرة): تفتح برامجها بضغطة، مع هدوء التنبيهات وخلفية لكل وضع.
-- خيار يوقف المقطع ويمسك تنبيهات الشريط 20 دقيقة وقت الصلاة.
-- ما أخذنا: قراءة حرارة المعالج (تحتاج تعريف في النظام) وشعارهم الجديد.
-
-**أضفنا**
-- أوقات الصلاة بطريقة أم القرى، تنحسب على جهازك: الصلاة القادمة على الشريط، تنبيه وتذكير وعدّاد، تعديل كل صلاة بالدقايق، والتاريخ الهجري.
-- المجموعات: تحفظ البرامج المفتوحة باسم، وتفتحها كلها بضغطة (لين ست مجموعات).
-- شاشة الترحيب: خطوة لاختيار المدينة وتشغيل أوقات الصلاة.
-- كتابة أي لون مميز برمزه.
-
-**غيّرنا**
-- الشريط الأوسط يثبت في نص الشاشة، فتفتح اللوحة الرئيسية وابدأ في الوسط.
-- الاسم والشعار وأيقونة البرنامج وألوان الشعار، وهوية البرنامج في ويندوز (ما يتعارض مع نسخ ثانية).
-- أسماء الخطوط (مبنية على Montserrat وAlexandria برخصة SIL OFL).
-- ملف التثبيت يحط معه الكود المصدري.
-- (1.3.1) البرامج المعزولة (sandboxed) ما تقدر تحط أيقونات أو تنبيهات مزيفة على الشريط.
-
-**شلنا**
-- اسم وشعار المشروع السابق (ما تشملهم الرخصة)، وسجل التغييرات وصور المشروع الأصلي وملفات النشر حقته.
+**أغلب العمل لهم، ولهم الشكر على شغلهم وكرمهم.** VF9 Bar نسخة معدّلة، مو رسمية منهم، فلا تبلغهم بمشاكلها: بلّغ
+[هنا](https://github.com/iF9i/vf9-bar/issues).
 
 ## التثبيت
 
-نزّل `VF9Bar-Setup` من [صفحة الإصدارات](https://github.com/iF9i/vf9-bar/releases/latest) وافتحه. الملف غير موقّع رقمياً، فإذا طلع تحذير
-ويندوز اضغط **More info** ثم **Run anyway**. وتقدر تقارن بصمة SHA-256 المكتوبة في صفحة الإصدار.
+<p align="center"><img src="docs/images/install-ar.png" width="100%" alt="1, 2, 3"></p>
+
+1. نزّل ملف التثبيت من الزر فوق وافتحه.
+2. إذا طلع تحذير ويندوز اضغط **More info** ثم **Run anyway**. يطلع لأن الملف ما عليه توقيع رقمي مدفوع.
+3. خلاص.
+
+إذا منعه **Smart App Control** فما يطلع لك زر Run anyway، والبرنامج ما راح يشتغل وهو شغّال على جهازك.
+
+| | |
+|---|---|
+| **يحتاج** | ويندوز 11 (64 بت) |
+| **التحديث** | البار يقول لك، وتثبّته بضغطة |
+| **الخروج** | زر يمين على الساعة ثم *Quit* |
+| **الإزالة** | إعدادات ويندوز ← التطبيقات ← VF9 Bar |
+| **اختفى شريط المهام؟** | شغّل `vf9bar.exe --restore` |
+
+## وش يسوي
+
+- **الشريط** يعوم تحت الشاشة أو فوقها، وترتّب أجزاءه وبرامجه بالسحب أو تضمّها
+- **الجزيرة** (اختيارية) فوق الشاشة: الوقت والموسيقى والإشعارات والصوت
+- **أوقات الصلاة** بطريقة أم القرى، تنحسب على جهازك، مع خيار يوقف المقطع ويهدّي التنبيهات وقت الصلاة
+- **الأوضاع** (العمل، اللعب، المذاكرة) تفتح برامجها بضغطة، و**المجموعات** تفتح برامجك المحفوظة
+- **ابدأ والبحث** يلقى البرامج والملفات والإعدادات ويحسب
+- **لوحات مثبّتة** تبقى مفتوحة
+- **استهلاك أدوات الذكاء الاصطناعي** (Claude وCodex وAntigravity)
+- **جهازك**: المعالج وكرت الشاشة والذاكرة والشبكة والأقراص، وبطاريات الأجهزة اللاسلكية
+- **اللي نسخته**: نصوص وصور وملفات، مشفّرة على جهازك
+- **الإعدادات السريعة**: واي فاي، بلوتوث، السطوع، الإضاءة الليلية، وصوت كل برنامج
+- **التقويم والمهام والطقس والإشعارات** ومؤقت تركيز
+- **عربي من اليمين لليسار**
+
+<p align="center">
+<img src="docs/images/home.png" alt="Home panel" height="420">
+<img src="docs/images/prayer.png" alt="Prayer times" height="300">
+</p>
+
+<table>
+<tr><td align="center" width="50%"><img src="docs/images/start.gif" width="100%" alt="ابدأ والبحث"><br><b>ابدأ والبحث</b></td><td align="center" width="50%"><img src="docs/images/prayer.gif" width="100%" alt="أوقات الصلاة"><br><b>أوقات الصلاة</b></td></tr>
+<tr><td align="center" width="50%"><img src="docs/images/quick.gif" width="100%" alt="الإعدادات السريعة"><br><b>الإعدادات السريعة</b></td><td align="center" width="50%"><img src="docs/images/clips.gif" width="100%" alt="اللي نسخته"><br><b>اللي نسخته</b></td></tr>
+</table>
+
+## الاختصارات
+
+| | |
+|---|---|
+| <kbd>Win</kbd> | ابدأ والبحث |
+| <kbd>Alt</kbd> + <kbd>Tab</kbd> | النوافذ |
+| <kbd>Win</kbd> + <kbd>V</kbd> | اللي نسخته |
+| <kbd>Win</kbd> + <kbd>A</kbd> | الإعدادات السريعة |
+| <kbd>Win</kbd> + <kbd>N</kbd> | الإشعارات |
+| <kbd>Win</kbd> + <kbd>1</kbd> … <kbd>9</kbd> | البرنامج اللي بهذا الترتيب على الشريط |
+| زر يمين | قائمة، على كل شي |
+
+## هل هو آمن؟
+
+- **الكود كله هنا**، وملف التثبيت يحط معه الكود المصدري
+- **بياناتك تبقى على جهازك** في `%LOCALAPPDATA%\VF9 Bar`
+- **يتصل بالنت** عشان يشوف التحديثات (وتقدر تطفيه)، وأغلفة قوائم الأغاني، والطقس والتقاويم واستهلاك الذكاء الاصطناعي إذا شغّلتها
+- **التحديث** ما يتثبّت إلا بضغطتك، ويتأكد من بصمة الملف
+- الملف **غير موقّع رقمياً**، وتقدر تقارن بصمة SHA-256 المكتوبة في صفحة الإصدار
+
+## البناء
+
+تحتاج [Rust](https://rustup.rs) وأدوات C++ من Visual Studio و[Inno Setup 6](https://jrsoftware.org/isinfo.php).
 
 </div>
 
-## English
+```
+cargo test --workspace --locked
+powershell -File installer\release.ps1
+```
 
-A floating glass bar for Windows 11, in place of the taskbar. **A modified version** of
-[Smooth](https://github.com/fursonek/smooth) by fursonek and contributors. Most of the work is theirs; this is not an
-official release.
+<div dir="rtl">
 
-**I did not create this program.** Thank you to the authors of Smooth for building it and sharing it as open source.
-I changed it, and I hope to improve it further whenever I get the chance.
-Weather and town search by [Open-Meteo](https://open-meteo.com/) (CC BY 4.0). Library licences:
-[THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt).
+## الرخصة والحقوق
 
-Changed on 2026-12-28: added Umm al-Qura prayer times, app groups, a town step in the welcome screen and a custom accent
-colour; the pill now stays in the middle of the screen; new name, logo and program identity; fonts renamed; upstream's changelog, pictures and release workflows removed.
-In 1.3.1: sandboxed programs can no longer put made-up icons or notifications on the bar.
+[GNU GPL 3.0](LICENSE). Copyright © fursonek and contributors (Smooth), and BlackBird (BirdBar). عدّلناه من 2026-12-28، وتفاصيل
+التعديلات في [CHANGELOG.md](CHANGELOG.md). اللي ياخذ البرنامج لازم يقدر ياخذ الكود المصدري. اسم وشعار VF9 لصاحبهم وما تشملهم
+الرخصة، واسم وشعار BirdBar ما استخدمناهم.
 
-In 1.8.2: double-clicking a see-through island over a maximised window no longer restores the window.
+الطقس من [Open-Meteo](https://open-meteo.com/) برخصة [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). الخطوط
+برخصة SIL OFL. رخص المكتبات: [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt). لا علاقة لنا بمايكروسوفت.
 
-In 1.8.1: a dimmed island takes the double click even while the bar is hidden; it steps back over any window under it; calling
-it at the top edge shows the same soft light as the bar; the games setting says what it does.
-
-In 1.7.0: an optional island at the top of the screen for the Home panel (off by default: Settings, Bar, Position, Home, Island on
-top, with the bar at the bottom). It shows the time and changes with music, notifications, volume and screenshots, and opens into
-Home, quick controls, clipboard and notifications; attached or floating, opened by pointing or by a click, and it can make way for
-maximised windows.
-
-In 1.6.1: opening a mode no longer switches off a "do not disturb" you turned on yourself; music you play and pause during
-the prayer quiet is not resumed afterwards; turning the prayer quiet off ends it at once; saving a mode after changing
-language no longer makes a second one; the mode wallpaper button says why it cannot use a plain colour; the settings stay until their X is pressed (a full-screen video or game still closes them).
-
-In 1.6.0: merged upstream updates (their authors' work); updates now come only from this repository's releases (a daily
-check, one click to install, the file's SHA-256 is verified); ready modes for work, games and study; an option to pause
-and go quiet at prayer time. Left out: the processor temperature driver and the upstream logo.
-
-### Build
-
-Rust and Inno Setup 6.
-
-    cargo test --workspace --locked
-    powershell -File installer\release.ps1
-
-### Licence
-
-GNU GPL 3.0, see [LICENSE](LICENSE). Copyright © fursonek and contributors (Smooth), and BlackBird (BirdBar). Whoever gets the program must be able to get this source too.
-The VF9 name and logo belong to their owner and are not covered by the licence.
+</div>
