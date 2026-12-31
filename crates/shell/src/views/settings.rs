@@ -760,6 +760,7 @@ fn look(l: &mut List) {
     );
     if own {
         accent(l);
+        l.field(tr("Any other colour"), tr("Type it like #1f63d6 and press Enter"), Field::Accent, "#1f63d6");
         l.toggle(tr("Colour from the album cover"), "", cfg.look.album_colour, |c| c.look.album_colour ^= true);
     }
     let font = Some(cfg.look.font.as_str()).filter(|f| !f.is_empty()).unwrap_or(tr("Like Windows"));

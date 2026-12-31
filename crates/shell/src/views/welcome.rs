@@ -1,4 +1,4 @@
-//! The first run: three short questions and nothing else.
+//! The first run: a few short questions and nothing else.
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::config::{Edge, Screens, Theme};
@@ -15,7 +15,7 @@ pub fn draw(ui: &mut Ui, step: u8) {
     let compact = ui.p.area().h < 398.0;
     let mut a = ui.p.area().inset(34.0, if compact { 12.0 } else { 30.0 });
     let mut foot = a.cut_bottom(40.0);
-    for i in 0..3u8 {
+    for i in 0..4u8 {
         let on = i == step;
         ui.p.fill(rect(foot.x + i as f32 * 14.0 + if i > step { 14.0 } else { 0.0 }, foot.cy() - 3.5, if on { 21.0 } else { 7.0 }, 7.0), 3.5, if on { c.accent } else { c.track });
     }
@@ -83,6 +83,36 @@ pub fn draw(ui: &mut Ui, step: u8) {
             ui.button(foot.cut_right(110.0).inset(6.0, 0.0), None, tr("Back"), Kind::Quiet, Act::Open(What::Welcome(0)));
             ui.button(next, None, tr("Continue"), Kind::Primary, Act::Open(What::Welcome(2)));
         }
+        2 => {
+            use smooth_core::config::{Island, Zone};
+            head(ui, &mut a, tr("Prayer times"), tr("The next prayer on the bar, and a call at its time."));
+            let on = st.cfg.bar.zone(Island::Prayers).is_some();
+            let rows: [(&str, &str, bool, Act); 1] = [(tr("Show the next prayer on the bar"), "", on, {
+                Act::Set(Rc::new(move |c| c.bar.put(Island::Prayers, (!on).then_some(Zone::Middle))))
+            })];
+            super::settings::switches(ui, a.cut_top(52.0), rows);
+            a.cut_top(8.0);
+            if on {
+                match &st.cfg.weather.town {
+                    Some(t) => {
+                        let mut r = a.cut_top(36.0);
+                        ui.button(r.cut_right(110.0), None, tr("Remove"), Kind::Quiet, Act::Set(Rc::new(|c| c.weather.town = None)));
+                        ui.text(&t.name, r, ty::HEAD, 600, c.text);
+                        ui.text(&t.region, a.cut_top(20.0), ty::SMALL, 400, c.dim);
+                    }
+                    None => {
+                        ui.field(a.cut_top(34.0), Field::Town, tr("Search for a town"), None, 13.0);
+                        for t in st.towns.iter().take(if compact { 2 } else { 3 }) {
+                            a.cut_top(4.0);
+                            let label = if t.region.is_empty() { t.name.clone() } else { format!("{} · {}", t.name, t.region) };
+                            ui.button(a.cut_top(30.0), None, &label, Kind::Quiet, Act::Town(t.clone()));
+                        }
+                    }
+                }
+            }
+            ui.button(foot.cut_right(110.0).inset(6.0, 0.0), None, tr("Back"), Kind::Quiet, Act::Open(What::Welcome(1)));
+            ui.button(next, None, tr("Continue"), Kind::Primary, Act::Open(What::Welcome(3)));
+        }
         _ => {
             head(ui, &mut a, tr("How deep should it go?"), tr("Everything here can be undone with one click."));
             let g = &st.cfg.general;
@@ -96,7 +126,7 @@ pub fn draw(ui: &mut Ui, step: u8) {
                 (tr("Start with Windows"), tr("Be there right after signing in"), st.autostart, Act::Autostart(!st.autostart)),
             ];
             super::settings::switches(ui, a, rows);
-            ui.button(foot.cut_right(110.0).inset(6.0, 0.0), None, tr("Back"), Kind::Quiet, Act::Open(What::Welcome(1)));
+            ui.button(foot.cut_right(110.0).inset(6.0, 0.0), None, tr("Back"), Kind::Quiet, Act::Open(What::Welcome(2)));
             ui.button(next, None, tr("Start"), Kind::Primary, Act::Close);
         }
     }
@@ -138,4 +168,20 @@ fn short_welcome_keeps_the_language_and_screen_choices_clear_of_navigation() {
             assert_eq!(st.cfg.bar.selection, Screens::Others);
         }
     }
+}
+
+#[test]
+fn the_prayer_step_puts_the_prayers_on_the_bar() {
+    use crate::ui::tests;
+    use smooth_core::config::Island;
+    let easel = tests::Easel::new();
+    let mut st = tests::state();
+    let ctx = tests::screen(1080.);
+    let page = easel.draw(&st, ctx, size(ctx), |ui| draw(ui, 2));
+    let Some(Act::Set(change)) = page.spots.iter().find(|s| matches!(s.act, Act::Set(_))).map(|s| &s.act) else { panic!("no switch") };
+    change(&mut st.cfg);
+    assert!(st.cfg.bar.zone(Island::Prayers).is_some());
+    let page = easel.draw(&st, ctx, size(ctx), |ui| draw(ui, 2));
+    assert!(page.spots.iter().any(|s| matches!(s.act, Act::Field(Field::Town))), "no town field");
+    assert!(page.spots.iter().any(|s| matches!(s.act, Act::Open(What::Welcome(3)))), "no way on");
 }

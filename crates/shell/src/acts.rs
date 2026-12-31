@@ -1193,6 +1193,13 @@ impl App {
                 self.set_field(None);
                 self.dirty |= topic::VIEW;
             }
+            Field::Accent => {
+                if let Some(hex) = smooth_core::color::typed(&text) {
+                    clear(self);
+                    self.set_field(None);
+                    self.set(|c| c.look.accent = hex);
+                }
+            }
             Field::Town => {
                 if let Some(t) = self.st.towns.first().cloned() {
                     clear(self);

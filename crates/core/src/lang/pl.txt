@@ -1156,3 +1156,7 @@ Wallpaper of this mode = Tapeta tego trybu
 Work = Praca
 Games = Gry
 Study = Nauka
+The next prayer on the bar, and a call at its time. = The next prayer on the bar, and a call at its time.
+Show the next prayer on the bar = Pokazuj następną modlitwę na pasku
+Any other colour = Inny kolor
+Type it like #1f63d6 and press Enter = Wpisz np. #1f63d6 i naciśnij Enter

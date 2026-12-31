@@ -223,6 +223,8 @@ pub enum Field {
     Town,
     Github,
     Calendar,
+    /// A colour typed as #rrggbb.
+    Accent,
     /// A file or address with limits.
     Limits,
     Name,

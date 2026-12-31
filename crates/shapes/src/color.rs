@@ -373,3 +373,21 @@ mod tests {
         }
     }
 }
+
+/// A colour as someone types it, `1f63d6` or `#1f63d6`, in the form the settings keep.
+pub fn typed(text: &str) -> Option<String> {
+    let t = text.trim();
+    let digits = t.strip_prefix('#').unwrap_or(t);
+    (digits.len() == 6 && digits.bytes().all(|b| b.is_ascii_hexdigit())).then(|| format!("#{}", digits.to_ascii_lowercase()))
+}
+
+#[cfg(test)]
+mod typed_tests {
+    use super::typed;
+    #[test]
+    fn a_typed_colour_is_taken_with_or_without_the_hash_and_nothing_else_is() {
+        assert_eq!(typed(" 1f63d6 ").as_deref(), Some("#1f63d6"));
+        assert_eq!(typed("#1F63D6").as_deref(), Some("#1f63d6"));
+        assert_eq!(["", "#fff", "blue", "#1f63d6ff", "#ggggggg"].map(typed), [None, None, None, None, None]);
+    }
+}
