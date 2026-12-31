@@ -1,2 +1,4 @@
 * text=auto eol=lf
 *.ico binary
+# The pictures of the front page are not source: without them the setup is a quarter of the size.
+docs/images export-ignore
