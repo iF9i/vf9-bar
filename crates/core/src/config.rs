@@ -273,6 +273,8 @@ pub enum Island {
     Tray,
     Desktops,
     ShowDesktop,
+    /// The user's sets of apps, one button each.
+    Groups,
 }
 
 impl Island {
@@ -294,6 +296,7 @@ impl Island {
         Island::Tray,
         Island::Desktops,
         Island::ShowDesktop,
+        Island::Groups,
     ];
     /// Those that measure the computer.
     pub fn meter(self) -> bool {
@@ -386,6 +389,7 @@ pub struct Config {
     pub feeds: Feeds,
     pub ai: Ai,
     pub tools: Tools,
+    pub groups: Groups,
     /// Settings of features this build does not know yet.
     #[serde(skip)]
     pub other: Other,
@@ -397,6 +401,52 @@ pub struct Other {
     /// Unknown islands still have a place in the row after a save.
     islands: Vec<(usize, String)>,
     joined: Vec<toml::Value>,
+}
+
+/// Apps that are opened together.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Group {
+    pub name: String,
+    pub apps: Vec<String>,
+    /// Opening it holds the bar's notifications.
+    pub quiet: bool,
+    /// The wallpaper it brings; empty leaves the one there is.
+    pub wallpaper: String,
+}
+
+impl Group {
+    pub const MOST: usize = 6;
+    /// Those of its apps that have no window yet.
+    pub fn missing(&self, open: &[String]) -> Vec<String> {
+        self.apps.iter().filter(|a| !open.contains(a)).cloned().collect()
+    }
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Groups {
+    pub list: Vec<Group>,
+    /// "Do not disturb" is on because a mode switched it on, so the next mode may switch it off.
+    pub quieted: bool,
+}
+
+impl Config {
+    /// "Do not disturb" switched by hand, which makes it yours and no mode's.
+    pub fn toggle_do_not_disturb(&mut self) {
+        self.alerts.do_not_disturb ^= true;
+        self.groups.quieted = false;
+    }
+    /// A mode opens. It switches off only the quiet a mode switched on.
+    pub fn mode_quiet(&mut self, quiet: bool) {
+        let ours = self.groups.quieted || !self.alerts.do_not_disturb;
+        if quiet {
+            self.alerts.do_not_disturb = true;
+        } else if self.groups.quieted {
+            self.alerts.do_not_disturb = false;
+        }
+        self.groups.quieted = quiet && ours;
+    }
 }
 
 /// Something of Windows another program can stand in for.
@@ -1697,6 +1747,7 @@ impl Config {
             feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
             tools: section(&t, "tools"),
+            groups: section(&t, "groups"),
             other: Other::default(),
         };
         // Up to 0.6 there was one row, and at its end the button for the desktop went to the corner by itself.
@@ -1801,6 +1852,12 @@ impl Config {
         self.home.notifications || self.alerts.in_pill || self.alerts.codes
     }
     pub fn repair(&mut self) {
+        self.groups.list.retain(|g| !g.apps.is_empty());
+        self.groups.list.truncate(Group::MOST);
+        for g in &mut self.groups.list {
+            g.name = g.name.trim().chars().take(20).collect::<String>().trim_end().into();
+            g.apps.truncate(20);
+        }
         // A language this version does not have, from a newer one or a typo, follows the system.
         if crate::i18n::find(&self.general.language).is_none() {
             self.general.language = crate::i18n::AUTO.into();
@@ -2659,5 +2716,51 @@ mod older_vf9_tests {
     fn newer_prayer_settings_win_over_the_old_ones() {
         let c = Config::parse("[prayer]\non = true\nhush = true\n[prayers]\nhush = false\n");
         assert!(!c.prayers.hush && !c.prays());
+    }
+}
+
+#[cfg(test)]
+mod group_tests {
+    use super::*;
+    #[test]
+    fn a_mode_never_switches_off_the_quiet_you_switched_on() {
+        let mut c = Config::default();
+        c.toggle_do_not_disturb();
+        c.mode_quiet(true);
+        c.mode_quiet(false);
+        assert!(c.alerts.do_not_disturb);
+        let mut c = Config::default();
+        c.mode_quiet(true);
+        c.mode_quiet(true);
+        c.mode_quiet(false);
+        assert!(!c.alerts.do_not_disturb);
+        c.mode_quiet(true);
+        c.toggle_do_not_disturb();
+        c.toggle_do_not_disturb();
+        c.mode_quiet(false);
+        assert!(c.alerts.do_not_disturb);
+    }
+    #[test]
+    fn a_group_opens_only_what_is_not_open() {
+        let g = Group { name: "Work".into(), apps: vec!["a".into(), "b".into()], ..Default::default() };
+        assert_eq!(g.missing(&["b".into()]), ["a".to_string()]);
+    }
+    #[test]
+    fn empty_and_surplus_groups_are_dropped_and_the_rest_are_kept() {
+        let mut c = Config::default();
+        c.groups.list.push(Group::default());
+        for _ in 0..9 {
+            c.groups.list.push(Group { name: " x ".repeat(20), apps: vec!["a".into()], ..Default::default() });
+        }
+        c.repair();
+        assert_eq!(c.groups.list.len(), Group::MOST);
+        assert!(c.groups.list[0].name.chars().count() <= 20);
+        assert_eq!(Config::parse(&toml::to_string(&c).unwrap()).groups, c.groups);
+    }
+    #[test]
+    fn modes_saved_by_1_8_are_still_there() {
+        let c = Config::parse("[[groups.list]]\nname = \"Work\"\napps = [\"a\"]\n[bar]\norder = [\"pill\", \"apps\", \"groups\", \"status\"]\n");
+        assert_eq!(c.groups.list[0].apps, ["a".to_string()]);
+        assert_eq!(c.bar.zone(Island::Groups), Some(Zone::Middle));
     }
 }

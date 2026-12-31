@@ -457,7 +457,7 @@ fn small_tile(ui: &mut Ui, r: Rect, t: Tile) {
     let (st, dark) = (ui.st, ui.c.dark);
     let (mut glyph, mut name) = tile(t);
     let (on, act) = match t {
-        Tile::Quiet => (Some(st.cfg.alerts.do_not_disturb), Act::Set(Rc::new(|c| c.alerts.do_not_disturb ^= true))),
+        Tile::Quiet => (Some(st.cfg.alerts.do_not_disturb), Act::Set(Rc::new(|c| c.toggle_do_not_disturb()))),
         Tile::Focus => {
             let on = st.timer.as_ref().is_some_and(|t| t.focus);
             (Some(on), if on { Act::TimerStop } else { Act::Focus })

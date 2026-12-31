@@ -7,9 +7,9 @@ use crate::surface::{Poke, STEP};
 use crate::views::topic;
 use crate::win;
 use smooth_core::agents::Maker;
-use smooth_core::config::{Island, Several, Tool, Tools};
+use smooth_core::config::{Group, Island, Several, Tool, Tools, Zone};
 use smooth_core::edit::TextBox;
-use smooth_core::i18n::tr;
+use smooth_core::i18n::{means, tr};
 use smooth_core::layout::Seat;
 use smooth_core::removal::Remove;
 use smooth_core::start::{StartPins, Tile};
@@ -185,6 +185,9 @@ impl App {
             Act::One(id, w) => self.turn_to(&self.st.icon_of(&id, w), &[w]),
             Act::Windows(id) => self.open(What::Windows(id), Some(at.monitor), Some(at.from)),
             Act::Launch(id) => self.launch(id, false),
+            Act::OpenGroup(n) => self.open_group(n),
+            Act::SaveMode(m) => self.save_group(m),
+            Act::ModeWallpaper(n) => self.mode_wallpaper(n),
             Act::Admin(id) => self.launch(id, true),
             Act::Jump(exe, args) => {
                 self.expect();
@@ -964,6 +967,65 @@ impl App {
         self.close(false);
         self.poke(&self.st.icon_of(id, w), Poke::Hop(STEP));
         wins::activate(w);
+    }
+    /// Start what is not running yet; if all of it is, bring it forward.
+    fn open_group(&mut self, n: usize) {
+        let Some(g) = self.st.cfg.groups.list.get(n).cloned() else { return };
+        let open: Vec<String> = self.st.tasks.iter().filter(|t| !t.windows.is_empty()).map(|t| t.id.clone()).collect();
+        let missing = g.missing(&open);
+        self.close(false);
+        self.set(|c| c.mode_quiet(g.quiet));
+        if !g.wallpaper.is_empty() {
+            let path = g.wallpaper.clone();
+            // No screen is at that point, so every screen takes it.
+            util::thread("set wallpaper", move || {
+                wallpaper::set(&path, i32::MIN, i32::MIN);
+            });
+        }
+        if missing.is_empty() {
+            // Back to front, so the first of the group ends up on top.
+            for id in g.apps.iter().rev() {
+                if let Some(w) = self.st.tasks.iter().find(|t| t.id == *id).and_then(|t| t.windows.first()) {
+                    wins::activate(*w);
+                }
+            }
+            return;
+        }
+        self.expect();
+        for id in missing {
+            self.launch(id, false);
+        }
+    }
+    /// Give a mode the wallpaper there is now, or take away the one it has.
+    fn mode_wallpaper(&mut self, n: usize) {
+        let Some(g) = self.st.cfg.groups.list.get(n) else { return };
+        let file = match wallpaper::current(0, 0) {
+            _ if !g.wallpaper.is_empty() => String::new(),
+            wallpaper::Picture::File(f) if !f.is_empty() => f,
+            _ => return self.say(tr("Your background is a plain colour"), tr("Choose a picture as the background first")),
+        };
+        self.set(|c| c.groups.list[n].wallpaper = file);
+    }
+    /// Keep what is open now as one of the ready modes.
+    fn save_group(&mut self, mode: Mode) {
+        let apps: Vec<String> = self.st.tasks.iter().filter(|t| !t.windows.is_empty()).map(|t| t.id.clone()).collect();
+        if apps.is_empty() {
+            return self.say(tr("Open the programs first"), "");
+        }
+        let had = self.st.cfg.groups.list.iter().position(|g| means(&g.name, mode.name()));
+        if had.is_none() && self.st.cfg.groups.list.len() >= Group::MOST {
+            return self.say(tr("Six groups at most. Remove one first."), "");
+        }
+        self.set(|c| {
+            // Saved again under its name, it takes the new programs and keeps the rest.
+            match had.and_then(|n| c.groups.list.get_mut(n)) {
+                Some(g) => g.apps = apps,
+                None => c.groups.list.push(Group { name: tr(mode.name()).into(), apps, quiet: mode != Mode::Work, ..Default::default() }),
+            }
+            if c.bar.zone(Island::Groups).is_none() {
+                c.bar.put(Island::Groups, Some(Zone::Middle));
+            }
+        });
     }
     fn launch(&mut self, id: String, admin: bool) {
         self.expect();

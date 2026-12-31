@@ -317,6 +317,10 @@ pub enum Act {
     One(String, isize),
     Windows(String),
     Launch(String),
+    OpenGroup(usize),
+    /// Keep what is open now as one of the ready modes.
+    SaveMode(Mode),
+    ModeWallpaper(usize),
     Admin(String),
     /// Something the app itself offers in its menu: a program and what it is given.
     Jump(String, String),
@@ -664,6 +668,22 @@ pub struct Hint {
 
 /// How long paused music stays in the pill, where one can go on with it.
 const SILENCE: Duration = Duration::from_secs(300);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mode {
+    Work,
+    Games,
+    Study,
+}
+impl Mode {
+    pub fn name(self) -> &'static str {
+        match self {
+            Mode::Work => "Work",
+            Mode::Games => "Games",
+            Mode::Study => "Study",
+        }
+    }
+}
 
 /// What the pill is showing while closed; the first that applies.
 #[derive(Clone, Debug, PartialEq)]

@@ -449,6 +449,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Prayers => tr("Prayer times"),
         Island::Wallpaper => tr("Wallpaper"),
         Island::ShowDesktop => tr("Show desktop"),
+        Island::Groups => tr("Modes"),
     }
 }
 
@@ -953,6 +954,25 @@ fn islands(l: &mut List) {
         }
         l.note(tr("Right-click an island to join it with another."));
     }
+    l.section(tr("Modes"));
+    l.note(tr("A mode opens its programs in one click. Open them, then press its button."));
+    let ready = [Mode::Work, Mode::Games, Mode::Study].map(|m| (tr(m.name()).to_string(), false, Act::SaveMode(m)));
+    l.choose(tr("Keep what is open now as"), "", &ready);
+    for (n, g) in cfg.groups.list.iter().enumerate() {
+        let apps = g.apps.iter().map(|a| st.app_name(a)).collect::<Vec<_>>().join(", ");
+        l.button(&g.name, &apps, tr("Remove"), Act::Set(Rc::new(move |c: &mut Config| {
+            if n < c.groups.list.len() {
+                c.groups.list.remove(n);
+            }
+        })));
+        l.switch(tr("Quiet in this mode"), tr("Holds the bar's notifications"), g.quiet, Act::Set(Rc::new(move |c: &mut Config| {
+            if let Some(g) = c.groups.list.get_mut(n) {
+                g.quiet ^= true;
+            }
+        })));
+        let label = if g.wallpaper.is_empty() { tr("Use the current one") } else { tr("Leave it as it is") };
+        l.button(tr("Wallpaper of this mode"), "", label, Act::ModeWallpaper(n));
+    }
     l.section(tr("On the bar"));
     if !cfg.bar.locked {
         l.note(tr("Drag islands along the bar to arrange them."));
@@ -1364,7 +1384,7 @@ fn alerts(l: &mut List) {
     let st = l.ui.st;
     let cfg = &st.cfg;
     l.section(tr("Notifications"));
-    l.toggle(tr("Do not disturb"), tr("New ones wait quietly in the home panel"), cfg.alerts.do_not_disturb, |c| c.alerts.do_not_disturb ^= true);
+    l.toggle(tr("Do not disturb"), tr("New ones wait quietly in the home panel"), cfg.alerts.do_not_disturb, |c| c.toggle_do_not_disturb());
     l.toggle(tr("Quiet while the screen is shared"), tr("Or recorded, or shown the same by a projector"), cfg.alerts.quiet_shared, |c| c.alerts.quiet_shared ^= true);
     let places = [(tr("Off"), None), (tr("Pill"), Some(Corner::Off)), ("↖", Some(Corner::TopLeft)), ("↗", Some(Corner::TopRight)), ("↙", Some(Corner::BottomLeft)), ("↘", Some(Corner::BottomRight))];
     let place = cfg.alerts.in_pill.then_some(cfg.alerts.card);
@@ -1828,6 +1848,8 @@ mod tests {
             "ai.sources",
             "ai.accounts",
             "look.logo",
+            "groups.list",
+            "groups.quieted",
         ];
         let on_pages = reset(Page::About).1;
         let mut all: Vec<&str> = on_pages.iter().chain(&stays).copied().collect();

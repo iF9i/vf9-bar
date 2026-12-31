@@ -48,7 +48,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     };
     let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { long(*ctx, *i) } }).collect();
     // Keep the user's position in the order even when all favourite apps are closed.
-    items.retain(|i| i.w > 0.0 || !(i.kind == Island::Tray || i.kind.joinable()));
+    items.retain(|i| i.w > 0.0 || !(matches!(i.kind, Island::Tray | Island::Groups) || i.kind.joinable()));
     // A panel that grows out of an island brings it back while it is open.
     let beside = tells_beside(st, ctx.monitor);
     items.retain(|i| (!st.island_away(i.kind, ctx.monitor) || grown.is_some_and(|g| g.0 == i.kind)) && !(beside && i.kind == Island::Pill));
@@ -165,7 +165,7 @@ pub fn anchored(st: &State, what: &What, from: Rect, places: &[(Island, Rect)]) 
 /// Islands that are switched on and find no room on a screen.
 pub fn no_room(st: &State, sh: &Shared, mut ctx: Ctx) -> Vec<Island> {
     let there = islands(st, sh, &mut ctx, None);
-    let empty = |i: Island| (i == Island::Tray || i.joinable()) && st.cfg.bar.edge.turn(bar::size(st, sh, ctx, i)).0 == 0.0;
+    let empty = |i: Island| (matches!(i, Island::Tray | Island::Groups) || i.joinable()) && st.cfg.bar.edge.turn(bar::size(st, sh, ctx, i)).0 == 0.0;
     st.islands_on(ctx.monitor).filter(|i| !empty(*i) && !st.island_away(*i, ctx.monitor) && !there.iter().any(|t| t.0 == *i)).collect()
 }
 /// Where along the bar a pill of that length goes when it comes out without the others: into the middle, or to its end.

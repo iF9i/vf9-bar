@@ -324,7 +324,7 @@ fn whole(st: &State, i: Island, monitor: isize) -> Option<(String, Act)> {
         Island::Prayers => w("Prayer times"),
         Island::Wallpaper => w("Wallpaper"),
         Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
-        Island::Status | Island::Apps | Island::Tray | Island::Desktops => None,
+        Island::Status | Island::Apps | Island::Tray | Island::Desktops | Island::Groups => None,
     }
 }
 
@@ -619,6 +619,28 @@ pub fn desk_name(st: &State, n: usize) -> String {
         name => format!("{} · {name}", n + 1),
     }
 }
+/// One button for each mode; nothing at all without any.
+fn groups(f: &mut Flow, st: &State) {
+    if st.cfg.groups.list.is_empty() {
+        return;
+    }
+    let (c, edge) = (f.c, st.cfg.bar.edge);
+    f.gap(5.0);
+    for (n, g) in st.cfg.groups.list.iter().enumerate() {
+        // Upright there is room for the first letter only.
+        let first: String = g.name.chars().take(1).collect();
+        let shown = if f.down { &first } else { &g.name };
+        let w = if f.down { 30.0 } else { f.sh.measure(shown, ty::BODY, 600, None).0.ceil() + 20.0 };
+        f.add(w, |ui, r| {
+            let q = cell(r, edge, w, 34.0);
+            let s = ui.spot(q, &g.name, round::SMALL, Act::OpenGroup(n));
+            s.alt = Act::Open(What::Menu(Menu::Bar));
+            s.tip = Some(g.apps.iter().map(|a| st.app_name(a)).collect::<Vec<_>>().join(", "));
+            ui.center(shown, q, ty::BODY, 600, c.text);
+        });
+    }
+    f.gap(5.0);
+}
 fn desks(f: &mut Flow, st: &State) {
     let (c, edge) = (f.c, st.cfg.bar.edge);
     f.gap(8.0);
@@ -710,6 +732,7 @@ fn part_of_bar(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Pill => return pill(f, st, ctx),
         Island::Apps => return apps(f, st, ctx),
         Island::Tray => return tray(f, st, ctx),
+        Island::Groups => return groups(f, st),
         Island::Desktops => return desks(f, st),
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 18.0, c.text)),
         Island::Status => {
@@ -2115,6 +2138,7 @@ mod tests {
         st.cfg.status.seconds = true;
         st.battery = Some(smooth_platform::power::Battery { percent: 100, charging: false, plugged: true, saver: false, minutes: None });
         st.track = Some(crate::state::tests::track("player", true));
+        st.cfg.groups.list.push(smooth_core::config::Group { name: "A long mode name".into(), apps: vec!["a".into()], ..Default::default() });
         for edge in [Edge::Left, Edge::Right] {
             st.cfg.bar.edge = edge;
             st.keys = None;
