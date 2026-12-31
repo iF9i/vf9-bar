@@ -943,6 +943,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "welcome0" => What::Welcome(0),
         "welcome1" => What::Welcome(1),
         "welcome2" => What::Welcome(2),
+        "welcome3" => What::Welcome(3),
         _ => match name.split_once('-') {
             Some(("settings", "find-pill")) => {
                 (st.cfg.pill.at_rest, st.cfg.pill.words) = (AtRest::Words, "Back at two".into());
