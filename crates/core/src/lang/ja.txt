@@ -1143,3 +1143,5 @@ Hanafi = ハナフィー派
 Muslim World League = 世界イスラム連盟
 Jafari = ジャアファル派
 If the times of your mosque differ, add or take away minutes here. = モスクの時刻と違うときは、ここで分を足したり引いたりできます。
+Pause and go quiet at prayer time = Pause and go quiet at prayer time
+Pauses what plays and holds the bar's notifications for 20 minutes = Pauses what plays and holds the bar's notifications for 20 minutes

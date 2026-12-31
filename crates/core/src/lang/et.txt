@@ -1144,3 +1144,5 @@ Hanafi = Hanafi
 Muslim World League = Ülemaailmne Islamiliiga
 Jafari = Džafari
 If the times of your mosque differ, add or take away minutes here. = Kui sinu mošee ajad erinevad, lisa või lahuta siin minuteid.
+Pause and go quiet at prayer time = Pause and go quiet at prayer time
+Pauses what plays and holds the bar's notifications for 20 minutes = Pauses what plays and holds the bar's notifications for 20 minutes

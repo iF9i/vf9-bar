@@ -398,3 +398,36 @@ mod tests {
         assert!(((isha - set) - (rise - set) * 17 / 60).abs() <= 60, "{set} {isha} {rise}");
     }
 }
+
+/// How long the bar stays quiet at prayer time, in seconds.
+pub const HUSH: i64 = 20 * 60;
+
+/// `None` while the quiet lasts. Then whether to play again what was paused: not after the PC slept through the end.
+pub fn hush_over(until: i64, now: i64) -> Option<bool> {
+    (now >= until).then_some(now < until + 5 * 60)
+}
+
+/// Whether what was paused is still ours to play again. Not once something plays during the quiet: the first seconds are
+/// left for the pause to arrive.
+pub fn still_ours(until: i64, now: i64, playing: bool) -> bool {
+    !playing || until - now > HUSH - 5
+}
+
+#[cfg(test)]
+mod quiet_tests {
+    use super::*;
+
+    #[test]
+    fn the_quiet_ends_on_time_but_resumes_nothing_after_a_long_sleep() {
+        assert_eq!(hush_over(1000, 999), None);
+        assert_eq!(hush_over(1000, 1000), Some(true));
+        assert_eq!(hush_over(1000, 1000 + 5 * 60), Some(false));
+    }
+
+    #[test]
+    fn what_plays_during_the_quiet_is_no_longer_ours() {
+        assert!(still_ours(HUSH, 1, true), "the pause has not arrived yet");
+        assert!(!still_ours(HUSH, 60, true));
+        assert!(still_ours(HUSH, 60, false));
+    }
+}

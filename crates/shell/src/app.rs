@@ -25,6 +25,7 @@ use smooth_core::i18n::{comma, pair, tr};
 use smooth_core::jumps::{has_recent, Group};
 use smooth_core::lyrics::{self, Song};
 use smooth_core::pc_alerts::{Found, Scope};
+use smooth_core::prayers;
 use smooth_core::release::{Memory, News, Version};
 use smooth_core::stash::StashKind;
 use smooth_core::store::{self, KeptTimer};
@@ -403,6 +404,8 @@ pub struct App {
     used: (String, i64),
     /// The last notification shown, and when.
     said: (String, Instant),
+    /// Until when the bar is quiet for prayer, and whether it paused something then.
+    prayer_quiet: Option<(i64, bool)>,
     /// How many times in a row the screens could not be set up.
     failed: u32,
     /// How often in a row not everything could be painted.
@@ -605,6 +608,7 @@ impl App {
             sings: false,
             used: (String::new(), util::now()),
             said: (String::new(), Instant::now()),
+            prayer_quiet: None,
             failed: 0,
             unpainted: 0,
             told: None,
@@ -1803,6 +1807,9 @@ impl App {
         let changed = st.track.as_ref().map(|t| &t.app) != t.as_ref().map(|t| &t.app);
         let queue = t.as_ref().is_some_and(|new| crate::views::playlists::from_spotify(&new.app) && st.track.as_ref().is_none_or(|old| changed || old.title != new.title || old.artist != new.artist));
         st.track = t;
+        if let Some((until, paused)) = &mut self.prayer_quiet {
+            *paused &= prayers::still_ours(*until, util::now(), st.track.as_ref().is_some_and(|t| t.playing));
+        }
         if changed {
             self.reset_player();
         }
@@ -3661,7 +3668,7 @@ impl App {
         self.st.cfg.alerts.quiet_shared && os::privacy::shared()
     }
     pub fn quiet(&self) -> bool {
-        self.st.cfg.alerts.do_not_disturb || self.st.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_none()) || self.shared()
+        self.prayer_quiet.is_some() || self.st.cfg.alerts.do_not_disturb || self.st.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_none()) || self.shared()
     }
     /// Let the pill say something.
     pub fn toast(&mut self, n: notify::Note) {
@@ -4246,9 +4253,11 @@ impl App {
 
     /// Tell about what will begin, for whoever wants that.
     fn remind(&mut self, (last, utc): (i64, i64)) {
+        self.end_prayer_quiet(utc);
         if self.shared() {
             return;
         }
+        let called = self.st.prayers_due(utc).iter().any(|p| smooth_core::date::soon(p.1, 0, last, utc));
         let (st, before) = (&self.st, self.st.cfg.home.remind_minutes * 60);
         let events = st.events.iter().filter(|e| !e.all_day).map(|e| (e.start, &e.title, e.place.as_str(), &e.link));
         // Without a time they are kept at midnight.
@@ -4272,6 +4281,29 @@ impl App {
             let _ = unsafe { windows::Win32::System::Diagnostics::Debug::MessageBeep(MB_ICONASTERISK) };
         }
         self.say_long(&title, when.trim_end(), to);
+        if called && self.st.cfg.prayers.hush {
+            let paused = self.play_or_pause(true);
+            self.prayer_quiet = Some((utc + prayers::HUSH, paused));
+        }
+    }
+    fn end_prayer_quiet(&mut self, utc: i64) {
+        let Some((until, paused)) = self.prayer_quiet else { return };
+        // Switched off while quiet: the bar speaks again, and what was paused stays paused.
+        let on = self.st.cfg.prayers.hush && self.st.cfg.prays();
+        let resume = if on { prayers::hush_over(until, utc) } else { Some(false) };
+        let Some(resume) = resume else { return };
+        self.prayer_quiet = None;
+        if paused && resume {
+            self.play_or_pause(false);
+        }
+    }
+    /// Pause what plays, or play what is paused. Whether there was anything to do.
+    fn play_or_pause(&mut self, pause: bool) -> bool {
+        if !self.st.track.as_ref().is_some_and(|t| t.playing == pause) {
+            return false;
+        }
+        let _ = self.to.media.send(media::Cmd::Toggle);
+        true
     }
     /// Say something that somebody who has just left the desk should still find.
     fn say_long(&mut self, title: &str, body: &str, to: To) {

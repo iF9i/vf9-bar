@@ -1139,3 +1139,5 @@ Hanafi = Hanaficko
 Muslim World League = Światowa Liga Muzułmańska
 Jafari = Dżafarycka
 If the times of your mosque differ, add or take away minutes here. = Jeśli godziny w Twoim meczecie są inne, dodaj lub odejmij tu minuty.
+Pause and go quiet at prayer time = Pauza i cisza w porze modlitwy
+Pauses what plays and holds the bar's notifications for 20 minutes = Wstrzymuje odtwarzanie i powiadomienia na pasku na 20 minut

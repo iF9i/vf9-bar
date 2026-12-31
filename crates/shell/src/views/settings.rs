@@ -524,6 +524,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "prayers.hanafi",
             "prayers.remind_minutes",
             "prayers.adjust",
+            "prayers.hush",
         ],
         Page::Status => {
             &["status.seconds", "status.date", "status.two_lines", "status.calendar", "status.hidden", "status.battery_percent", "status.devices", "status.keyboard", "status.keyboard_pill"]
@@ -1071,6 +1072,7 @@ fn prayer_times(l: &mut List) {
     l.select(tr("Calculation method"), &by, &prayers::method_name(cfg.method), widest, Menu::Method);
     l.pick(tr("Asr"), "", picks!(cfg.hanafi, prayers.hanafi; tr("Standard") => false, tr("Hanafi") => true));
     l.pick(tr("Remind before prayers"), tr("Minutes"), picks!(cfg.remind_minutes, prayers.remind_minutes; tr("Off") => -1, "0" => 0, "5" => 5, "10" => 10, "15" => 15, "30" => 30));
+    l.toggle(tr("Pause and go quiet at prayer time"), tr("Pauses what plays and holds the bar's notifications for 20 minutes"), cfg.hush, |c| c.prayers.hush ^= true);
     l.note(tr("If the times of your mosque differ, add or take away minutes here."));
     for (n, p) in Prayer::FIVE.into_iter().enumerate() {
         let by = cfg.adjust[n];

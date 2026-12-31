@@ -1148,3 +1148,5 @@ Hanafi = Hanafita
 Muslim World League = Lliga del Món Islàmic
 Jafari = Jafarita
 If the times of your mosque differ, add or take away minutes here. = Si els horaris de la teva mesquita són diferents, afegeix o treu minuts aquí.
+Pause and go quiet at prayer time = Pause and go quiet at prayer time
+Pauses what plays and holds the bar's notifications for 20 minutes = Pauses what plays and holds the bar's notifications for 20 minutes

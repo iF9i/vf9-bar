@@ -1149,3 +1149,5 @@ Hanafi = الحنفي
 Muslim World League = رابطة العالم الإسلامي
 Jafari = الجعفري
 If the times of your mosque differ, add or take away minutes here. = إذا اختلفت مواقيت مسجدك، فأضف دقائق أو أنقصها هنا.
+Pause and go quiet at prayer time = أوقف المقطع واسكت وقت الصلاة
+Pauses what plays and holds the bar's notifications for 20 minutes = يوقف ما يشتغل ويمسك تنبيهات الشريط 20 دقيقة، ثم يرجّعها

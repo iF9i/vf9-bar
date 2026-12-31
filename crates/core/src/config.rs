@@ -1133,6 +1133,8 @@ pub struct Prayers {
     pub remind_minutes: i64,
     /// Minutes to add to each of the five, for a mosque with times of its own.
     pub adjust: [i8; 5],
+    /// At the call: pause what plays and keep the bar quiet for a while.
+    pub hush: bool,
 }
 impl Prayers {
     pub const ADJUST_MAX: i8 = 30;
@@ -1459,7 +1461,7 @@ impl Default for WeatherCfg {
 }
 impl Default for Prayers {
     fn default() -> Self {
-        Self { method: Method::Auto, hanafi: false, remind_minutes: 0, adjust: [0; 5] }
+        Self { method: Method::Auto, hanafi: false, remind_minutes: 0, adjust: [0; 5], hush: false }
     }
 }
 impl Default for SearchCfg {
@@ -1676,6 +1678,7 @@ impl Config {
             }
             toml::Value::Table(good).try_into().unwrap_or_default()
         }
+        let t_prayer = t.get("prayer").filter(|_| !t.contains_key("prayers")).and_then(|v| v.as_table()).cloned();
         let mut c = Config {
             general: section(&t, "general"),
             look: section(&t, "look"),
@@ -1758,8 +1761,25 @@ impl Config {
             });
             c.other.keys = t;
         }
+        c.carry_prayer(&t_prayer);
         c.repair();
         c
+    }
+    /// VF9 Bar up to 1.8 kept the prayer times under `[prayer]`. Once `[prayers]` is written, it rules.
+    fn carry_prayer(&mut self, old: &Option<toml::Table>) {
+        let Some(old) = old else { return };
+        let is = |k: &str| old.get(k).and_then(|v| v.as_bool()) == Some(true);
+        if !is("on") {
+            return;
+        }
+        self.prayers.remind_minutes = if is("remind") { 10 } else { 0 };
+        self.prayers.hush = is("hush");
+        if let Some(by) = old.get("adjust").and_then(|v| v.as_array()) {
+            for (to, m) in self.prayers.adjust.iter_mut().zip(by) {
+                *to = m.as_integer().unwrap_or(0).clamp(-(Prayers::ADJUST_MAX as i64), Prayers::ADJUST_MAX as i64) as i8;
+            }
+        }
+        self.bar.put(Island::Prayers, Some(Zone::Middle));
     }
     /// Without ours, those of Windows are all there is.
     pub fn hides_banners(&self) -> bool {
@@ -2621,5 +2641,23 @@ claude="after-reset"
             assert_eq!(["0", "35.4", "-3", "1000.0", "nan", "\"dark\""].map(of), [0.0, 35.0, 0.0, 100.0, 100.0, 100.0]);
         }
         assert_eq!(Config::parse("[look]\naccent = \"windows\"\n").look.accent, "windows");
+    }
+}
+
+#[cfg(test)]
+mod older_vf9_tests {
+    use super::*;
+
+    #[test]
+    fn prayer_settings_of_vf9_bar_1_8_are_kept() {
+        let c = Config::parse("[prayer]\non = true\nremind = true\nhush = true\nadjust = [1, 0, 0, 0, 99]\n");
+        assert_eq!((c.prayers.remind_minutes, c.prayers.hush, c.prayers.adjust), (10, true, [1, 0, 0, 0, 30]));
+        assert!(c.prays());
+    }
+
+    #[test]
+    fn newer_prayer_settings_win_over_the_old_ones() {
+        let c = Config::parse("[prayer]\non = true\nhush = true\n[prayers]\nhush = false\n");
+        assert!(!c.prayers.hush && !c.prays());
     }
 }
