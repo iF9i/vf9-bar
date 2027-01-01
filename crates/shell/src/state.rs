@@ -1292,6 +1292,8 @@ impl State {
         self.clips.iter().position(|id| !kept(id)).filter(|_| self.draft(Field::Clips).trim().is_empty()).unwrap_or(0)
     }
     pub fn logo(&self, logo: Logo) -> Option<Rc<Bitmap>> {
+        // On a dark look the plain logo gives way to its light twin.
+        let logo = if logo == Logo::Clear && self.pal.dark { Logo::Dark } else { logo };
         self.logos[logo as usize].get_or_init(|| os::own_icon::picture(logo).map(|i| Bitmap::new(i.w, i.h, i.bgra))).clone()
     }
     /// Waiting for the first answer is different from an empty list.
@@ -2001,6 +2003,10 @@ pub mod tests {
         assert!(st.logos[Logo::Clear as usize].set(Some(clear.clone())).is_ok());
         assert!(st.logos[Logo::Dark as usize].set(Some(dark.clone())).is_ok());
         st.icons.borrow_mut().insert("app".into(), Some(clear.clone()));
+        // The navy of the plain logo is lost on dark glass, so the light one stands in.
+        st.pal.dark = true;
+        assert!(Rc::ptr_eq(&st.icon("app").unwrap(), &dark));
+        st.pal.dark = false;
         assert!(Rc::ptr_eq(&st.icon("app").unwrap(), &clear));
         st.cfg.look.logo = Logo::Dark;
         for key in ["app", "pin", "pin.lnk", &exe] {

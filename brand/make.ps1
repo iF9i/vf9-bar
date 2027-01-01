@@ -27,9 +27,19 @@ $mask = [byte[]]::new(16384)
 for ($y = 0; $y -lt 128; $y++) { for ($x = 0; $x -lt 128; $x++) { $mask[$y * 128 + $x] = $m.GetPixel($x, $y).A } }
 [IO.File]::WriteAllBytes("$res\mark.a8", $mask)
 
-# icon with PNG frames
+# For dark looks: the navy parts turn nearly white, the bright ones stay blue.
+function Lighten($b) {
+    for ($y = 0; $y -lt $b.Height; $y++) { for ($x = 0; $x -lt $b.Width; $x++) {
+        $c = $b.GetPixel($x, $y); if (!$c.A) { continue }
+        $t = [Math]::Max(0, [Math]::Min(1, (0.2126 * $c.R + 0.7152 * $c.G + 0.0722 * $c.B - 16) / 124))
+        $b.SetPixel($x, $y, [Drawing.Color]::FromArgb($c.A, [int](225 - 185 * $t), [int](240 - 90 * $t), 255)) } }
+    $b
+}
+
+# icons with PNG frames
 $sizes = 16, 24, 32, 48, 64, 256
-$pngs = foreach ($s in $sizes) { $b = Fit $s; $ms = [IO.MemoryStream]::new(); $b.Save($ms, [Drawing.Imaging.ImageFormat]::Png); , $ms.ToArray() }
+function Save-Icon([string]$to, [bool]$light) {
+$pngs = foreach ($s in $sizes) { $b = Fit $s; if ($light) { $b = Lighten $b }; $ms = [IO.MemoryStream]::new(); $b.Save($ms, [Drawing.Imaging.ImageFormat]::Png); , $ms.ToArray() }
 $out = [IO.MemoryStream]::new(); $w = [IO.BinaryWriter]::new($out)
 $w.Write([uint16]0); $w.Write([uint16]1); $w.Write([uint16]$sizes.Count)
 $offset = 6 + 16 * $sizes.Count
@@ -40,7 +50,10 @@ for ($i = 0; $i -lt $sizes.Count; $i++) {
     $offset += $pngs[$i].Length
 }
 foreach ($p in $pngs) { $w.Write($p) }
-[IO.File]::WriteAllBytes("$res\vf9bar.ico", $out.ToArray())
+[IO.File]::WriteAllBytes("$res\$to", $out.ToArray())
+}
+Save-Icon 'vf9bar.ico' $false
+Save-Icon 'vf9bar-dark.ico' $true
 
 # fonts: the names inside are replaced by ones of the same length, so no table moves
 $latin = [Text.Encoding]::GetEncoding(28591)

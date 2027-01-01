@@ -4,7 +4,7 @@ fn main() {
     let mut r = winresource::WindowsResource::new();
     // Shortcuts keep these numbers across updates. Explorer shows the lowest one on the file.
     r.set_icon_with_id("res/vf9bar.ico", "101")
-        .set_icon_with_id("res/vf9bar.ico", "102")
+        .set_icon_with_id("res/vf9bar-dark.ico", "102")
         .set_icon_with_id("res/vf9bar.ico", "103")
         .set_icon_with_id("res/vf9bar.ico", "104")
         .set_icon_with_id("res/vf9bar.ico", "105")
