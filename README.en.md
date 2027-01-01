@@ -6,18 +6,6 @@
 
 <p align="center"><picture><source srcset="docs/images/film-en.avif" type="image/avif"><img src="docs/images/film-en.webp" width="100%" alt="VF9 Bar: start and search, the island with prayer times, quick settings and what you copied, dark and light"></picture></p>
 
-## Where it comes from
-
-**I did not create this program from scratch.** I took it from people who shared their work as open source, and changed it:
-
-| Project | What we took |
-|---|---|
-| [BirdBar](https://github.com/bbirdg/BirdBar) by BlackBird | **The base VF9 Bar is built on**, and later updates: pinned panels, joined islands, device alerts, Spotify playlists and more |
-| [Smooth](https://github.com/fursonek/smooth) by fursonek and contributors | The original program BirdBar is based on |
-
-**Most of the work is theirs, and we thank them.** VF9 Bar is a modified version, not an official release of either, so
-please report problems [here](https://github.com/iF9i/vf9-bar/issues), not to them.
-
 ## Install
 
 <p align="center"><img src="docs/images/install-en.png" width="100%" alt="1, 2, 3"></p>
@@ -91,8 +79,10 @@ powershell -File installer\release.ps1
 
 ## Licence
 
-[GNU GPL 3.0](LICENSE). Copyright © fursonek and contributors (Smooth), and BlackBird (BirdBar). Modified by VF9 since
-2026-12-28, see [CHANGELOG.md](CHANGELOG.md). Whoever gets the program must be able to get this source too. The VF9 name and
+VF9 Bar is based on [BirdBar](https://github.com/bbirdg/BirdBar) by BlackBird, which is based on [Smooth](https://github.com/fursonek/smooth) by fursonek and contributors, changed since 2026-12-28. Thank you.
+
+[GNU GPL 3.0](LICENSE). Copyright © fursonek and contributors (Smooth), and BlackBird (BirdBar). What changed:
+see [CHANGELOG.md](CHANGELOG.md). Whoever gets the program must be able to get this source too. The VF9 name and
 logo belong to their owner and are not covered by the licence; the BirdBar name and logo are not used.
 
 Weather by [Open-Meteo](https://open-meteo.com/) (CC BY 4.0). Fonts: SIL OFL. Libraries:

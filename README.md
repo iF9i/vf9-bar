@@ -8,18 +8,6 @@
 
 <div dir="rtl">
 
-## من وين جبناه
-
-**أنا ما صنعت هذا البرنامج من الصفر.** أخذته من ناس نشروا شغلهم مفتوح المصدر، وعدّلت عليه:
-
-| المشروع | وش أخذنا منه |
-|---|---|
-| [BirdBar](https://github.com/bbirdg/BirdBar) من BlackBird | **الأساس اللي بنينا عليه VF9 Bar**، وتحديثات أخذناها بعدين: تثبيت اللوحات، دمج أجزاء الشريط، تنبيهات الجهاز، قوائم Spotify، وغيرها |
-| [Smooth](https://github.com/fursonek/smooth) من fursonek والمساهمين | البرنامج الأصلي اللي BirdBar مبني عليه |
-
-**أغلب العمل لهم، ولهم الشكر على شغلهم وكرمهم.** VF9 Bar نسخة معدّلة، مو رسمية منهم، فلا تبلغهم بمشاكلها: بلّغ
-[هنا](https://github.com/iF9i/vf9-bar/issues).
-
 ## التثبيت
 
 <p align="center"><img src="docs/images/install-ar.png" width="100%" alt="1, 2, 3"></p>
@@ -98,7 +86,9 @@ powershell -File installer\release.ps1
 
 ## الرخصة والحقوق
 
-[GNU GPL 3.0](LICENSE). Copyright © fursonek and contributors (Smooth), and BlackBird (BirdBar). عدّلناه من 2026-12-28، وتفاصيل
+VF9 Bar مبني على [BirdBar](https://github.com/bbirdg/BirdBar) من BlackBird، المبني على [Smooth](https://github.com/fursonek/smooth) من fursonek والمساهمين، وعدّلناه من 2026-12-28. شكراً لهم.
+
+[GNU GPL 3.0](LICENSE). Copyright © fursonek and contributors (Smooth), and BlackBird (BirdBar). تفاصيل
 التعديلات في [CHANGELOG.md](CHANGELOG.md). اللي ياخذ البرنامج لازم يقدر ياخذ الكود المصدري. اسم وشعار VF9 لصاحبهم وما تشملهم
 الرخصة، واسم وشعار BirdBar ما استخدمناهم.
 

@@ -1,6 +1,7 @@
 // node docs/film/make.mjs <workdir> [en] [t ...]    (Arabic unless en is said)
 // Draws the layers with the built program, then shoots film.html with Chrome: stills at the given seconds,
 // or every frame at 60 a second and from them film.avif and film.webp (needs ffmpeg).
+// With the word clips instead of seconds: the parts of the film one by one, for the sections of the site.
 import { spawn, execFileSync } from 'node:child_process';
 import { mkdirSync, writeFileSync, readFileSync, copyFileSync, rmSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
@@ -8,7 +9,9 @@ import path from 'node:path';
 
 const here = import.meta.dirname, root = path.resolve(here, '../..'), work = path.resolve(process.argv[2] ?? 'film-work');
 const lang = process.argv[3] === 'en' ? 'en' : 'ar';
-const asked = process.argv.slice(lang === 'en' ? 4 : 3).map(Number);
+const rest = process.argv.slice(lang === 'en' ? 4 : 3);
+const parts = rest[0] === 'clips';
+const asked = parts ? [] : rest.map(Number);
 const url = p => pathToFileURL(p).href;
 mkdirSync(work, { recursive: true });
 
@@ -59,6 +62,36 @@ try {
   await run(`Promise.all([...document.fonts].map(f=>f.load()).concat([...document.images].map(i=>i.decode()))).then(()=>'ok')`);
   const length = await run('DURATION');
   const times = asked.length ? asked : Array.from({ length: length * 60 }, (_, i) => i / 60);
+  if (parts) {
+    // From and to in film time, where the picture stands still after, and what is in it: x, y, width, height.
+    const sx = await run('sx');
+    const CLIPS = {
+      island: { from: 6.5, to: 10.9, wide: 960, box: [720, -2, 480, 76] },
+      prayer: { from: 8.6, to: 12.4, hold: 11, wide: 800, box: [790, -2, 340, 76] },
+      start: { from: 3.6, to: 7.2, close: 6.6, wide: 720, box: [sx - 340, 396, 680, 680] },
+      home: { from: 10.9, to: 14.4, close: 13.8, wide: 560, box: [708, 0, 504, 880] },
+      clips: { from: 13.9, to: 17, close: 16.4, wide: 1100, box: [12, 430, 848, 600] },
+      quick: { from: 13.9, to: 17, close: 16.4, wide: 640, box: [832, 534, 480, 520] },
+    };
+    for (const [name, c] of Object.entries(CLIPS)) {
+      const dir = path.join(out, name);
+      mkdirSync(dir, { recursive: true });
+      const count = Math.round((c.to - c.from) * 60);
+      for (let i = 0; i < count; i++) {
+        const t = Math.min(c.from + i / 60, c.hold ?? 99);
+        const size = await run(`window.CLIP=${JSON.stringify(c.box)};window.CLOSE=${c.close ?? 99};{const s=render(${t});new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>r(s))))}`);
+        const shot = await cdp('Page.captureScreenshot', { format: 'jpeg', quality: 95, clip: { x: 0, y: 0, width: size[0], height: size[1], scale: 1 } });
+        writeFileSync(path.join(dir, `${String(i).padStart(5, '0')}.jpg`), Buffer.from(shot.data, 'base64'));
+      }
+      const ff = (...a) => execFileSync('ffmpeg', ['-v', 'error', '-y', '-framerate', '60', '-i', path.join(dir, '%05d.jpg'), ...a], { stdio: 'ignore' });
+      const size = `scale=${c.wide}:-2:flags=lanczos`;
+      ff('-vf', size, '-c:v', 'libsvtav1', '-crf', '32', '-preset', '4', '-pix_fmt', 'yuv420p', '-loop', '0', path.join(work, name + '.avif'));
+      ff('-vf', 'fps=30,' + size, '-c:v', 'libwebp_anim', '-quality', '55', '-loop', '0', path.join(work, name + '.webp'));
+      // The still for whoever asked for less motion: the fullest moment.
+      ff('-vf', `select='eq(n,${Math.min(count - 1, 110)})',${size}`, '-frames:v', '1', '-q:v', '3', path.join(work, name + '.jpg'));
+      console.log(name);
+    }
+  } else {
   rmSync(out, { recursive: true, force: true });
   mkdirSync(out, { recursive: true });
   for (const [i, t] of times.entries()) {
@@ -66,12 +99,13 @@ try {
     const shot = await cdp('Page.captureScreenshot', { format: 'jpeg', quality: 95 });
     writeFileSync(path.join(out, `${String(i).padStart(5, '0')}.jpg`), Buffer.from(shot.data, 'base64'));
   }
+  }
   ws.close();
 } finally {
   chrome.kill();
 }
 
-if (!asked.length) {
+if (!parts && !asked.length) {
   const frames = path.join(out, '%05d.jpg'), ff = (...a) => execFileSync('ffmpeg', ['-v', 'error', '-y', '-framerate', '60', '-i', frames, ...a], { stdio: 'inherit' });
   ff('-vf', 'scale=1600:-2:flags=lanczos', '-c:v', 'libsvtav1', '-crf', '34', '-preset', '4', '-pix_fmt', 'yuv420p', '-loop', '0', path.join(work, 'film.avif'));
   // For what cannot show AVIF.

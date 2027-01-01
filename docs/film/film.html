@@ -54,7 +54,7 @@ function layer(set,key,world){
 }
 function place(o,x,y,scale=1,alpha=1){o.g.style.transform=`translate(${x}px,${y}px) scale(${scale})`;o.g.style.opacity=alpha;o.g.style.display=alpha<=0?'none':''}
 // A panel that springs up at a and leaves at b.
-function panel(o,t,a,b,x,y,from=26){const k=spring(t-a),out=smooth((t-b)/.25);place(o,x,y+(1-k)*from+out*18,(.9+.1*k)*(1-.04*out),t<a?0:clamp((t-a)/.16)*(1-out))}
+function panel(o,t,a,b,x,y,from=26){b=Math.min(b,window.CLOSE??b);const k=spring(t-a),out=smooth((t-b)/.25);place(o,x,y+(1-k)*from+out*18,(.9+.1*k)*(1-.04*out),t<a?0:clamp((t-a)/.16)*(1-out))}
 
 const dark=document.querySelector('#dark .world'),light=document.querySelector('#light .world');
 const barOf=(set,prefix,world)=>Object.keys(DATA.sets[set].views).filter(k=>k.startsWith(prefix)&&!k.endsWith('/pill')).map(k=>layer(set,k,world));
@@ -120,7 +120,7 @@ window.render=t=>{
   place(quickL,856,558);place(clipsL,36,454);
 
   // The light look opens as a circle over the dark one.
-  const wipe=smooth((t-16.3)/.75),lightStage=document.getElementById('light');
+  const wipe=window.CLIP?0:smooth((t-16.3)/.75),lightStage=document.getElementById('light');
   lightStage.style.clipPath=`circle(${wipe*2300}px at 70% 75%)`;
   lightStage.style.display=wipe>0?'':'none';
 
@@ -134,6 +134,13 @@ window.render=t=>{
   const e=smooth((t-18.75)/.5),gone=smooth((t-20.6)/.4);
   end.style.opacity=e*(1-gone);end.style.display=e?'':'none';
   document.getElementById('stage').style.opacity=clamp(t/.35)*(1-gone);
+  // A clip is one part of the scene by itself: the camera stands still, without words or pointer.
+  if(window.CLIP){
+    const [x,y,w,h]=window.CLIP,z=Math.min(W/w,H/h);
+    dark.style.transform=light.style.transform=`translate(${-x*z}px,${-y*z}px) scale(${z})`;
+    document.getElementById('ui').style.display=cursor.style.display=ripple.style.display='none';
+    return [Math.round(w*z),Math.round(h*z)];
+  }
 };
 </script>
 </body>
