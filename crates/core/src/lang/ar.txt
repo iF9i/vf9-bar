@@ -1188,3 +1188,6 @@ Rest the pointer at the top edge to bring it back = قرّب المؤشر من �
 Date on the island = التاريخ على الجزيرة
 Battery on the island = البطارية على الجزيرة
 Next prayer on the island = الصلاة القادمة على الجزيرة
+Simple island = جزيرة مبسطة
+Only the cover, the time and the sound wave = الغلاف والوقت وموجة الصوت فقط
+Next prayer = الصلاة القادمة

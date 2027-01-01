@@ -1178,3 +1178,6 @@ Rest the pointer at the top edge to bring it back = Zatrzymaj wskaźnik przy gó
 Date on the island = Data na wyspie
 Battery on the island = Bateria na wyspie
 Next prayer on the island = Następna modlitwa na wyspie
+Simple island = Prosta wyspa
+Only the cover, the time and the sound wave = Tylko okładka, godzina i fala dźwięku
+Next prayer = Następna modlitwa

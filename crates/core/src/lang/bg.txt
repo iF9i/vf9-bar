@@ -1186,3 +1186,6 @@ Rest the pointer at the top edge to bring it back = Rest the pointer at the top 
 Date on the island = Date on the island
 Battery on the island = Battery on the island
 Next prayer on the island = Next prayer on the island
+Simple island = Simple island
+Only the cover, the time and the sound wave = Only the cover, the time and the sound wave
+Next prayer = Next prayer

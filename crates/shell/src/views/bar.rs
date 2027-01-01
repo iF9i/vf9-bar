@@ -1414,6 +1414,17 @@ fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
     if !st.cfg.bar.floats_home() {
         return says(f, st, ctx, now, wide);
     }
+    // The simple island says of a song only what can be seen at a glance.
+    if st.cfg.bar.island_simple && now == Pill::Media {
+        let Some(t) = &st.track else { return };
+        f.gap(8.0);
+        cover(f, st, t);
+        f.gap(14.0);
+        island_tail(f, st, false);
+        f.add(26.0, |ui, r| ui.out.wave = Some((r.center(26.0, 20.0), music_color(st))));
+        f.gap(16.0);
+        return;
+    }
     let idle = now == Pill::Idle;
     if idle {
         f.gap(18.0);
@@ -1433,6 +1444,7 @@ fn island_tail(f: &mut Flow, st: &State, idle: bool) {
             let (glyph, col) = match s {
                 Symbol::Microphone => (g::MIC, c.warn),
                 Symbol::Camera => (g::CAMERA, c.good),
+                _ if bar.island_simple => continue,
                 Symbol::Network if st.net.flight => (g::AIRPLANE, c.text),
                 Symbol::Network => (net_glyph(st), if st.net.online { c.text } else { c.dim }),
                 Symbol::Sound => (volume_glyph(st), if st.sound.muted { c.dim } else { c.text }),
@@ -1442,23 +1454,23 @@ fn island_tail(f: &mut Flow, st: &State, idle: bool) {
             f.gap(8.0);
         }
     }
-    if !idle {
+    if !idle && !bar.island_simple {
         f.gap(4.0);
         f.add(1.0, |ui, r| ui.p.fill(r.inset(0.0, 12.0), 0.0, c.line));
         f.gap(12.0);
     }
-    if idle && bar.island_date {
+    if idle && bar.island_date && !bar.island_simple {
         f.text(&st.bar_date(DateShows::Day), ty::BODY, 400, c.dim);
         f.gap(10.0);
     }
     f.sized(&st.bar_clock(st.now), &st.bar_clock(20 * 3600), ty::BODY, 600, c.text);
-    if let Some(b) = st.battery.as_ref().filter(|_| idle && bar.island_controls && bar.island_battery) {
+    if let Some(b) = st.battery.as_ref().filter(|_| idle && bar.island_controls && bar.island_battery && !bar.island_simple) {
         f.gap(12.0);
         f.icon(battery_glyph(b), 17.0, battery_color(b, &c, c.text));
         f.gap(3.0);
         f.sized(&smooth_core::i18n::percent(b.percent), &percent(1.0), ty::SMALL, 400, c.dim);
     }
-    if let Some((p, at)) = st.next_prayer().filter(|_| idle && bar.island_prayer) {
+    if let Some((p, at)) = st.next_prayer().filter(|_| idle && bar.prayer_up() && !bar.island_simple) {
         let left = at - st.utc;
         let soon = (0..=15 * 60).contains(&left);
         f.gap(40.0);
@@ -1467,7 +1479,17 @@ fn island_tail(f: &mut Flow, st: &State, idle: bool) {
         let when = if soon { prayers::away(left) } else { prayers::clock(st, at) };
         f.text(&when, ty::BODY, 600, if soon { c.accent } else { c.text });
     }
-    f.gap(18.0);
+    // A song's wave follows the time in the simple shape.
+    f.gap(if bar.island_simple && !idle { 14.0 } else { 18.0 });
+}
+fn cover(f: &mut Flow, st: &State, t: &smooth_platform::media::Track) {
+    f.add(30.0, |ui, r| {
+        let r = r.center(30.0, 30.0);
+        match &st.cover {
+            Some(k) => ui.p.image(&k.1, r, 9.0, 1.0),
+            None => ui.picture(&IconRef::App(t.app.clone()), r),
+        }
+    });
 }
 /// What comes up only for a moment stays as `wide` as what was there, as far as it can, so that the neighbours keep their places.
 fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
@@ -1539,13 +1561,7 @@ fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {
                 });
             }
             f.gap(8.0);
-            f.add(30.0, |ui, r| {
-                let r = r.center(30.0, 30.0);
-                match &st.cover {
-                    Some(k) => ui.p.image(&k.1, r, 9.0, 1.0),
-                    None => ui.picture(&IconRef::App(t.app.clone()), r),
-                }
-            });
+            cover(f, st, t);
             f.gap(10.0);
             let w = f.sh.measure(&t.title, ty::BODY, 600, None).0.max(f.sh.measure(&t.artist, ty::CAPTION, 400, None).0).ceil() + 2.0;
             // Keep long titles readable when the transport buttons replace the wave.

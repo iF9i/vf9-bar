@@ -320,6 +320,7 @@ fn swatch(t: &str) -> Option<smooth_core::color::Color> {
 /// Corner radius of glass of that size.
 pub fn radius(st: &State, what: &What, (w, h): (f32, f32)) -> f32 {
     let round = match what {
+        What::Island(smooth_core::config::Island::Pill) if st.cfg.bar.floats_home() && st.cfg.bar.island_simple => return w.min(h) / 2.0,
         What::Island(_) | What::Carried(_) => round::CONTROL.min(w.min(h) / 2.0),
         What::Menu(_) | What::Widget(smooth_core::config::Island::Tray) => round::CARD,
         What::Tip(_) => round::SMALL,

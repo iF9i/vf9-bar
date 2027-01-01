@@ -2597,7 +2597,7 @@ impl App {
         if s.edge.upright() {
             return matches!(what, Pill::Media | Pill::Timer | Pill::Next(..) | Pill::Prayer(..) | Pill::Agents).then(|| (s.m.id, bar::pill_width(&self.st, &self.gfx.shared, s.ctx)));
         }
-        (self.st.cfg.pill.keys && what == Pill::Media).then_some((s.m.id, f.rect.w))
+        (keys_on_pill(&self.st.cfg) && what == Pill::Media).then_some((s.m.id, f.rect.w))
     }
     /// Its keys come when the pointer rests there, not when it passes by, and go with it.
     pub fn media_keys(&mut self) {
@@ -4804,6 +4804,10 @@ fn island_on(i: Isle) -> bool {
     i.news || i.open || i.peeked || !(i.full || i.away && !i.revealed && !i.stays || i.maximised && i.tuck)
 }
 /// Another page of an island that was only pointed at still leaves with the pointer. Where one types, it stays.
+fn keys_on_pill(cfg: &smooth_core::config::Config) -> bool {
+    // The island at the top opens into its controls; buttons on it would only lie over what it says.
+    cfg.pill.keys && !cfg.bar.floats_home()
+}
 fn stays_soft(isle: bool, was: bool, w: &What) -> bool {
     isle && was && matches!(w, What::Home | What::Lists | What::Quick(_))
 }
@@ -4927,6 +4931,16 @@ mod tests {
         assert!(!stays_soft(true, false, &What::Lists), "clicked open stays open");
         assert!(!stays_soft(false, true, &What::Home));
         assert!(!stays_soft(true, true, &What::Clips), "the search field needs the keyboard");
+    }
+    #[test]
+    fn a_closed_island_never_grows_transport_buttons() {
+        let mut cfg = smooth_core::config::Config::default();
+        assert!(keys_on_pill(&cfg), "the pill of a plain bar keeps them");
+        cfg.bar.island = true;
+        assert!(!keys_on_pill(&cfg), "the island is controlled from inside");
+        cfg.pill.keys = false;
+        cfg.bar.island = false;
+        assert!(!keys_on_pill(&cfg));
     }
     #[test]
     fn the_island_stays_unless_something_wants_the_top() {

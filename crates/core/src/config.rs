@@ -596,6 +596,8 @@ pub struct Bar {
     pub island: bool,
     /// A gap between the top of the screen and that island.
     pub island_floating: bool,
+    /// Closed, it is a small capsule with the cover, the time and the sound wave, and nothing else.
+    pub island_simple: bool,
     /// It opens with a click, not by pointing at it.
     pub island_click: bool,
     /// Network, sound and battery are up on the island, not on the bar below.
@@ -833,6 +835,14 @@ impl Bar {
     /// Which row an island is in, if it is on the bar at all.
     pub fn zone(&self, i: Island) -> Option<Zone> {
         Self::ZONES.into_iter().find(|z| self.row(*z).contains(&i))
+    }
+    /// The next prayer is told in one place: on the island at the top, or on the bar.
+    pub fn prayer_up(&self) -> bool {
+        self.island_prayer && self.zone(Island::Prayers).is_none()
+    }
+    pub fn put_prayer(&mut self, up: bool) {
+        self.island_prayer = up;
+        self.put(Island::Prayers, (!up).then_some(Zone::Middle));
     }
     /// Show an island in that row, or take it off the bar. A new one joins on the side of the middle, so that
     /// whatever is in the corner stays there. Only the button for the desktop belongs into the corner itself.
@@ -1408,6 +1418,7 @@ impl Default for Bar {
             locked: false,
             island: false,
             island_floating: false,
+            island_simple: false,
             island_click: false,
             island_controls: false,
             island_date: false,
@@ -2750,6 +2761,17 @@ mod older_vf9_tests {
 #[cfg(test)]
 mod group_tests {
     use super::*;
+    #[test]
+    fn the_next_prayer_is_told_in_one_place() {
+        let mut c = Config::default();
+        c.bar.put_prayer(false);
+        assert!(!c.bar.prayer_up() && c.bar.zone(Island::Prayers).is_some());
+        c.bar.put_prayer(true);
+        assert!(c.bar.prayer_up() && c.bar.zone(Island::Prayers).is_none());
+        // Added to the bar by hand, it leaves the island.
+        c.bar.put(Island::Prayers, Some(Zone::Middle));
+        assert!(!c.bar.prayer_up());
+    }
     #[test]
     fn a_mode_never_switches_off_the_quiet_you_switched_on() {
         let mut c = Config::default();

@@ -505,6 +505,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "bar.scrolling",
             "bar.island",
             "bar.island_floating",
+            "bar.island_simple",
             "bar.island_click",
             "bar.island_controls",
             "bar.island_date",
@@ -874,16 +875,21 @@ fn bar(l: &mut List) {
         if l.find.is_some() || cfg.bar.floats_home() {
             l.pick(tr("Network, sound and battery"), "", picks!(cfg.bar.island_controls, bar.island_controls; tr("On the bar below") => false, tr("On the island") => true));
             l.pick(tr("Shape"), "", picks!(cfg.bar.island_floating, bar.island_floating; tr("Attached to the edge") => false, tr("Floating") => true));
+            let up = cfg.bar.prayer_up();
+            let home = |up: bool| -> Change { Rc::new(move |c: &mut Config| c.bar.put_prayer(up)) };
+            l.pick(tr("Next prayer"), "", &[(tr("On the bar below"), !up, home(false)), (tr("On the island"), up, home(true))]);
+            l.toggle(tr("Simple island"), tr("Only the cover, the time and the sound wave"), cfg.bar.island_simple, |c| c.bar.island_simple ^= true);
             l.pick(tr("Open it"), "", picks!(cfg.bar.island_click, bar.island_click; tr("By pointing") => false, tr("With a click") => true));
             if l.find.is_some() || cfg.bar.hide != Hide::Never {
                 l.toggle(tr("Island stays"), tr("While the bar is hidden"), cfg.bar.island_stays, |c| c.bar.island_stays ^= true);
             }
             l.toggle(tr("Make way for maximised windows"), tr("Rest the pointer at the top edge to bring it back"), cfg.bar.island_tuck, |c| c.bar.island_tuck ^= true);
-            l.toggle(tr("Date on the island"), "", cfg.bar.island_date, |c| c.bar.island_date ^= true);
-            if l.find.is_some() || cfg.bar.island_controls {
-                l.toggle(tr("Battery on the island"), "", cfg.bar.island_battery, |c| c.bar.island_battery ^= true);
+            if l.find.is_some() || !cfg.bar.island_simple {
+                l.toggle(tr("Date on the island"), "", cfg.bar.island_date, |c| c.bar.island_date ^= true);
+                if l.find.is_some() || cfg.bar.island_controls {
+                    l.toggle(tr("Battery on the island"), "", cfg.bar.island_battery, |c| c.bar.island_battery ^= true);
+                }
             }
-            l.toggle(tr("Next prayer on the island"), "", cfg.bar.island_prayer, |c| c.bar.island_prayer ^= true);
         }
     }
     l.section(tr("Layout"));
