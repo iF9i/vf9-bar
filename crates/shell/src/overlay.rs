@@ -406,6 +406,11 @@ pub struct Overlay {
     out: bool,
 }
 
+/// The island is see-through over the window in use whatever the bar's own switch says.
+fn steps_back(dim: bool, isle: bool, i: Island) -> bool {
+    dim || isle && i == Island::Pill
+}
+
 impl Overlay {
     /// `covered`: something is full screen there, so it starts out of sight. `game`: as after `vanish`.
     pub fn new(gfx: &Rc<Gfx>, st: &State, m: &Monitor, covered: bool, game: bool) -> Result<Overlay> {
@@ -1415,7 +1420,7 @@ impl Overlay {
         }
         for (i, s) in self.bar.iter().filter(|b| self.shows(b.0)) {
             let ghost = !self.catching() && self.ghosts.contains(i) && matches!(s.what, What::Island(_));
-            if matches!(s.what, What::Island(_)) {
+            if matches!(s.what, What::Island(_)) || self.is_isle(*i) {
                 add(px(self.to_the_edge(st, *i, s.rect), k), 0, ghost);
             }
             add(px(s.rect, k), (views::radius(st, &s.what, (s.rect.w, s.rect.h)) * k) as i32, ghost);
@@ -1566,7 +1571,11 @@ impl Overlay {
         slots.into_iter().find_map(|s| {
             let f = self.surface(s)?;
             let below = || {
-                let What::Island(i) = f.what else { return None };
+                let What::Island(i) = f.what else {
+                    // Between the screen edge and an open island the pointer is still on it, or it would close and open for ever.
+                    let gap = s == Slot::Bar(Island::Pill) && self.isle && rect(f.rect.x, 0.0, f.rect.w, f.rect.y).contains(x, y);
+                    return gap.then_some((x - f.rect.x, 0.0));
+                };
                 if !self.to_the_edge(st, i, f.rect).contains(x, y) {
                     return None;
                 }
@@ -1764,7 +1773,7 @@ impl Overlay {
                 across && smooth_core::layout::spared(self.ends(r), along).0 >= SHARE
             })
         };
-        let resting = self.bar.iter().filter(|b| self.shows(b.0) && matches!(b.1.what, What::Island(_)) && !(news && b.0 == Island::Pill));
+        let resting = self.bar.iter().filter(|b| self.shows(b.0) && steps_back(st.cfg.bar.dim, self.isle, b.0) && matches!(b.1.what, What::Island(_)) && !(news && b.0 == Island::Pill));
         let ghosts: Vec<Island> = resting.filter(|b| over(b.1.rect)).map(|b| b.0).collect();
         let behind = window.map_or((0, 0), |(l, t, r, b)| if upright { (t, b) } else { (l, r) });
         if (&ghosts, behind) != (&self.ghosts, self.behind) {
@@ -1793,9 +1802,9 @@ impl Overlay {
             (self.m.x + r.x as i32, self.m.x + r.right() as i32)
         }
     }
-    /// Dimmed over a window: the pointer is for what is underneath.
+    /// Dimmed over a window: the pointer is for what is underneath, also between the two clicks that wake it.
     pub fn sees_through(&self, i: Island) -> bool {
-        !self.catching() && self.ghosts.contains(&i)
+        self.ghosts.contains(&i)
     }
     pub fn yields(&self) -> bool {
         !self.ghosts.is_empty()
@@ -2084,6 +2093,15 @@ fn pixels(r: Rect, scale: f32, (x, y): (i32, i32)) -> Option<[i16; 4]> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_island_steps_back_over_a_window_also_when_the_bar_does_not() {
+        use smooth_core::config::Island;
+        assert!(super::steps_back(false, true, Island::Pill));
+        assert!(!super::steps_back(false, true, Island::Apps), "the bar below follows its own switch");
+        assert!(!super::steps_back(false, false, Island::Pill));
+        assert!(super::steps_back(true, false, Island::Apps));
+    }
+
     use super::*;
     #[test]
     fn input_window_is_shown_only_when_needed() {

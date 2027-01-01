@@ -771,7 +771,7 @@ impl App {
         let id = s.m.id;
         let open = self.shown.panel.as_ref().is_some_and(|p| p.monitor == id) || self.shown.menu.as_ref().is_some_and(|p| p.monitor == id);
         let busy = open || !matches!(self.grab, crate::input::Grab::None) || self.woken.is_some_and(|w| w.0 == id);
-        self.under.iter().find(|u| self.st.cfg.bar.dim && u.0 == id && !busy).map(|u| u.1)
+        self.under.iter().find(|u| u.0 == id && !busy).map(|u| u.1)
     }
     /// Clicks that go through the bar are not ours, so nobody tells us about them. Two in a row call the bar back.
     fn look_through(&mut self) {
@@ -2694,7 +2694,7 @@ impl App {
         // Nothing else tells that a window was maximised by its button. A hidden bar at the top or the right has to know it
         // too, to leave the window in front its buttons.
         let follow = |h: Hide| h == Hide::Covered || h == Hide::Always && matches!(c.bar.edge, Edge::Top | Edge::Right);
-        wins::FOLLOW.store(c.bar.dim || c.bar.backing == Backing::Filled || self.screens.iter().any(|s| !s.bare && follow(self.st.hide_on(s.m.id))), Relaxed);
+        wins::FOLLOW.store(c.bar.dim || c.bar.floats_home() || c.bar.backing == Backing::Filled || self.screens.iter().any(|s| !s.bare && follow(self.st.hide_on(s.m.id))), Relaxed);
         let on = c.bar.reserve_space && c.general.replace_taskbar && !self.run.trial && !self.xbox;
         for s in &mut self.screens {
             s.reserve(&self.st, !s.bare && on && self.st.hide_on(s.m.id) == Hide::Never);
@@ -2876,7 +2876,7 @@ impl App {
         let behind = wins::behind_desktop();
         let scaled = wins::scaled();
         let mut under = vec![];
-        if self.st.cfg.bar.dim && self.st.wins.iter().any(|w| w.hwnd == front) {
+        if (self.st.cfg.bar.dim || self.st.cfg.bar.floats_home()) && self.st.wins.iter().any(|w| w.hwnd == front) {
             if let Some(q) = wins::bounds(front) {
                 let isle = self.st.cfg.bar.floats_home();
                 for s in self.screens.iter().filter(|s| !s.bare && (wins::reaches(front, s.m.id, s.area(&self.st)) || isle && wins::reaches(front, s.m.id, s.top_area(&self.st)))) {
