@@ -1793,6 +1793,10 @@ impl Overlay {
             (self.m.x + r.x as i32, self.m.x + r.right() as i32)
         }
     }
+    /// Dimmed over a window: the pointer is for what is underneath.
+    pub fn sees_through(&self, i: Island) -> bool {
+        !self.catching() && self.ghosts.contains(&i)
+    }
     pub fn yields(&self) -> bool {
         !self.ghosts.is_empty()
     }

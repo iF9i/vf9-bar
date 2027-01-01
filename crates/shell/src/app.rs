@@ -3320,6 +3320,7 @@ impl App {
         });
         let fresh = self.panel() != Some(&what);
         let was = std::mem::take(&mut self.soft);
+        let passing = stays_soft(self.st.cfg.bar.floats_home(), was, &what);
         self.park(&what);
         self.shown.panel = Some(Panel { hold: Default::default(), what: what.clone(), monitor, from: from.unwrap_or(rect(0.0, 0.0, 0.0, 0.0)) });
         self.cover();
@@ -3350,6 +3351,10 @@ impl App {
             }
         }
         self.dirty |= topic::VIEW;
+        if passing {
+            self.soft = true;
+            return;
+        }
         // A game can keep recentering the pointer until it loses foreground focus.
         let switcher = what == What::Switcher;
         if !self.run.hands_off && (!switcher || self.game || wins::fullscreen(wins::foreground()).is_some() || win::cursor_confined()) {
@@ -4798,6 +4803,10 @@ struct Isle {
 fn island_on(i: Isle) -> bool {
     i.news || i.open || i.peeked || !(i.full || i.away && !i.revealed && !i.stays || i.maximised && i.tuck)
 }
+/// Another page of an island that was only pointed at still leaves with the pointer. Where one types, it stays.
+fn stays_soft(isle: bool, was: bool, w: &What) -> bool {
+    isle && was && matches!(w, What::Home | What::Lists | What::Quick(_))
+}
 fn step_aside_game(enabled: bool, was_game: bool, covered: bool, front_is_game: bool, front_is_shell_overlay: bool) -> bool {
     enabled && (covered && front_is_game || was_game && front_is_shell_overlay)
 }
@@ -4912,6 +4921,13 @@ mod tests {
         assert_eq!((seen(&[]), seen(&[2])), (vec![2, 3], vec![3]));
     }
 
+    #[test]
+    fn turning_a_page_of_a_pointed_at_island_does_not_pin_it_open() {
+        assert!(stays_soft(true, true, &What::Lists));
+        assert!(!stays_soft(true, false, &What::Lists), "clicked open stays open");
+        assert!(!stays_soft(false, true, &What::Home));
+        assert!(!stays_soft(true, true, &What::Clips), "the search field needs the keyboard");
+    }
     #[test]
     fn the_island_stays_unless_something_wants_the_top() {
         let rest = Isle { stays: true, ..Default::default() };

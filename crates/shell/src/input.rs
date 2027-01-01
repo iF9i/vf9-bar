@@ -133,8 +133,9 @@ const WINDOW_DRAG: f32 = 14.0;
 const LEVEL: Duration = Duration::from_millis(1500);
 
 /// Does the island at the top open when it is only pointed at? Never over what it is telling just then.
-fn island_opens(st: &State, monitor: isize, slot: Slot, w: &What) -> bool {
-    st.cfg.bar.floats_home()
+fn island_opens(st: &State, monitor: isize, slot: Slot, w: &What, see_through: bool) -> bool {
+    !see_through
+        && st.cfg.bar.floats_home()
         && !st.cfg.bar.island_click
         && slot == Slot::Bar(Island::Pill)
         && matches!(w, What::Home | What::Player)
@@ -616,7 +617,7 @@ impl App {
         // The pictures of its windows are what one points at an app for.
         let rest = if calling { 1000 } else { [450, 250][windows.is_some() as usize] };
         if let (Some((win, slot @ Slot::Bar(_), _)), Some((Act::Toggle(w), _))) = (hit, &spot) {
-            if (preview_widget(w) || self.index(win).is_some_and(|n| island_opens(&self.st, self.screens[n].m.id, slot, w))) && self.st.pin(w).is_none() {
+            if (preview_widget(w) || self.index(win).is_some_and(|n| island_opens(&self.st, self.screens[n].m.id, slot, w, self.screens[n].sees_through(Island::Pill)))) && self.st.pin(w).is_none() {
                 if self.soft && self.index(win).is_some_and(|n| self.is_open(w, self.screens[n].m.id)) {
                     self.cancel(Tick::Unhover);
                 } else if self.soft || self.panel().is_none() {
@@ -702,7 +703,7 @@ impl App {
             }
         }
         if let (Slot::Bar(_), Act::Toggle(w)) = (slot, &s.act) {
-            if (preview_widget(w) || island_opens(&self.st, mon, slot, w)) && self.st.pin(w).is_none() && (self.soft || self.panel().is_none()) {
+            if (preview_widget(w) || island_opens(&self.st, mon, slot, w, self.screens[n].sees_through(Island::Pill))) && self.st.pin(w).is_none() && (self.soft || self.panel().is_none()) {
                 self.cancel(Tick::Unhover);
                 return self.open_soft(w.clone(), mon, r);
             }
@@ -2882,13 +2883,16 @@ mod tests {
     fn the_island_opens_by_pointing_but_never_over_what_it_says() {
         let mut st = crate::ui::tests::state();
         let (pill, home) = (Slot::Bar(Island::Pill), What::Home);
-        assert!(!island_opens(&st, 1, pill, &home), "a plain bar waits for the click");
+        assert!(!island_opens(&st, 1, pill, &home, false), "a plain bar waits for the click");
         st.cfg.bar.island = true;
-        assert!(island_opens(&st, 1, pill, &home));
+        assert!(island_opens(&st, 1, pill, &home, false));
         st.volume_until = Some(Instant::now() + std::time::Duration::from_secs(60));
-        assert!(!island_opens(&st, 1, pill, &home), "the volume must stay within reach");
+        assert!(!island_opens(&st, 1, pill, &home, false), "the volume must stay within reach");
         st.volume_until = None;
         st.cfg.bar.island_click = true;
-        assert!(!island_opens(&st, 1, pill, &home));
+        assert!(!island_opens(&st, 1, pill, &home, false));
+        st.cfg = Default::default();
+        st.cfg.bar.island = true;
+        assert!(!island_opens(&st, 1, pill, &home, true), "see-through over a window, it waits for two clicks");
     }
 }
