@@ -27,12 +27,10 @@ $mask = [byte[]]::new(16384)
 for ($y = 0; $y -lt 128; $y++) { for ($x = 0; $x -lt 128; $x++) { $mask[$y * 128 + $x] = $m.GetPixel($x, $y).A } }
 [IO.File]::WriteAllBytes("$res\mark.a8", $mask)
 
-# For dark looks: the navy parts turn nearly white, the bright ones stay blue.
+# For dark looks: the same shape in white.
 function Lighten($b) {
     for ($y = 0; $y -lt $b.Height; $y++) { for ($x = 0; $x -lt $b.Width; $x++) {
-        $c = $b.GetPixel($x, $y); if (!$c.A) { continue }
-        $t = [Math]::Max(0, [Math]::Min(1, (0.2126 * $c.R + 0.7152 * $c.G + 0.0722 * $c.B - 16) / 124))
-        $b.SetPixel($x, $y, [Drawing.Color]::FromArgb($c.A, [int](225 - 185 * $t), [int](240 - 90 * $t), 255)) } }
+        $a = $b.GetPixel($x, $y).A; if ($a) { $b.SetPixel($x, $y, [Drawing.Color]::FromArgb($a, 255, 255, 255)) } } }
     $b
 }
 

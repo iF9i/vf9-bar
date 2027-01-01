@@ -1296,6 +1296,10 @@ impl State {
         let logo = if logo == Logo::Clear && self.pal.dark { Logo::Dark } else { logo };
         self.logos[logo as usize].get_or_init(|| os::own_icon::picture(logo).map(|i| Bitmap::new(i.w, i.h, i.bgra))).clone()
     }
+    /// Is this picture our own logo?
+    pub fn ours(&self, b: &Rc<Bitmap>) -> bool {
+        self.logos.iter().any(|l| l.get().is_some_and(|l| l.as_ref().is_some_and(|l| Rc::ptr_eq(l, b))))
+    }
     /// Waiting for the first answer is different from an empty list.
     pub fn waits(&self, page: Quick) -> bool {
         let n = &self.net;

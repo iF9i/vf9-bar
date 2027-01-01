@@ -1260,8 +1260,13 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
                 _ if alert => tr("Wants your attention").into(),
                 _ => String::new(),
             };
-            let icon = place(r, icon, edge);
-            let draw = match st.app_icon(&t.id) {
+            let mut icon = place(r, icon, edge);
+            let picture = st.app_icon(&t.id);
+            // Our logo is much wider than it is high: in the square of the others it looks small.
+            if picture.as_ref().is_some_and(|b| st.ours(b)) {
+                icon = icon.inset(-icon.w * 0.15, -icon.h * 0.15);
+            }
+            let draw = match picture {
                 Some(b) => Drawn::Icon(b, 1.0),
                 None => Drawn::Letter(name),
             };
