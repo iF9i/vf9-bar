@@ -540,7 +540,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             }
         }
         "calendar" => What::Calendar,
-        "lists" => { st.tab = Tab::Todo; What::Lists }
+        "lists" => {
+            st.tab = Tab::Todo;
+            What::Lists
+        }
         "month" => {
             st.month = true;
             st.tab = Tab::Todo;

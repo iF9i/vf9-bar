@@ -87,9 +87,7 @@ pub fn draw(ui: &mut Ui, step: u8) {
             use smooth_core::config::{Island, Zone};
             head(ui, &mut a, tr("Prayer times"), tr("The next prayer on the bar, and a call at its time."));
             let on = st.cfg.bar.zone(Island::Prayers).is_some();
-            let rows: [(&str, &str, bool, Act); 1] = [(tr("Show the next prayer on the bar"), "", on, {
-                Act::Set(Rc::new(move |c| c.bar.put(Island::Prayers, (!on).then_some(Zone::Middle))))
-            })];
+            let rows: [(&str, &str, bool, Act); 1] = [(tr("Show the next prayer on the bar"), "", on, { Act::Set(Rc::new(move |c| c.bar.put(Island::Prayers, (!on).then_some(Zone::Middle)))) })];
             super::settings::switches(ui, a.cut_top(52.0), rows);
             a.cut_top(8.0);
             if on {

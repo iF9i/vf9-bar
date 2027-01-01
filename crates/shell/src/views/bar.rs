@@ -1203,7 +1203,11 @@ pub fn titles(st: &State, ctx: Ctx) -> (f32, f32) {
 /// Our logo is twice as wide as it is high: to stand out among square icons Start gets this much more than one of them.
 pub fn start_more(st: &State) -> f32 {
     let logo = st.cfg.bar.start_button == StartButton::VF9Bar && !st.cfg.bar.edge.upright();
-    if logo { st.cfg.bar.icon_size } else { 0.0 }
+    if logo {
+        st.cfg.bar.icon_size
+    } else {
+        0.0
+    }
 }
 fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     let (c, edge) = (f.c, edge(st));

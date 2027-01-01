@@ -18,8 +18,8 @@ pub mod update;
 pub mod welcome;
 pub mod widgets;
 
-use crate::ui::{g, Role};
 use crate::state::*;
+use crate::ui::{g, Role};
 use crate::ui::{round, Ctx, Ui};
 use smooth_compose::painter::Shared;
 
@@ -242,7 +242,8 @@ const STRIP: f32 = 44.0;
 const NOTCH_W: f32 = 432.0;
 /// Whether this is one of the pages of the island.
 fn deck(st: &State, w: &What) -> bool {
-    let page = matches!(w, What::Home | What::Lists | What::Clips) || st.cfg.bar.island_controls && matches!(w, What::Quick(Quick::Main | Quick::Wifi | Quick::Bluetooth | Quick::Sound | Quick::Power));
+    let page =
+        matches!(w, What::Home | What::Lists | What::Clips) || st.cfg.bar.island_controls && matches!(w, What::Quick(Quick::Main | Quick::Wifi | Quick::Bluetooth | Quick::Sound | Quick::Power));
     st.cfg.bar.floats_home() && page
 }
 fn strip(ui: &mut Ui, w: &What) {

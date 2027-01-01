@@ -996,16 +996,26 @@ fn islands(l: &mut List) {
     l.choose(tr("Keep what is open now as"), "", &ready);
     for (n, g) in cfg.groups.list.iter().enumerate() {
         let apps = g.apps.iter().map(|a| st.app_name(a)).collect::<Vec<_>>().join(", ");
-        l.button(&g.name, &apps, tr("Remove"), Act::Set(Rc::new(move |c: &mut Config| {
-            if n < c.groups.list.len() {
-                c.groups.list.remove(n);
-            }
-        })));
-        l.switch(tr("Quiet in this mode"), tr("Holds the bar's notifications"), g.quiet, Act::Set(Rc::new(move |c: &mut Config| {
-            if let Some(g) = c.groups.list.get_mut(n) {
-                g.quiet ^= true;
-            }
-        })));
+        l.button(
+            &g.name,
+            &apps,
+            tr("Remove"),
+            Act::Set(Rc::new(move |c: &mut Config| {
+                if n < c.groups.list.len() {
+                    c.groups.list.remove(n);
+                }
+            })),
+        );
+        l.switch(
+            tr("Quiet in this mode"),
+            tr("Holds the bar's notifications"),
+            g.quiet,
+            Act::Set(Rc::new(move |c: &mut Config| {
+                if let Some(g) = c.groups.list.get_mut(n) {
+                    g.quiet ^= true;
+                }
+            })),
+        );
         let label = if g.wallpaper.is_empty() { tr("Use the current one") } else { tr("Leave it as it is") };
         l.button(tr("Wallpaper of this mode"), "", label, Act::ModeWallpaper(n));
     }
