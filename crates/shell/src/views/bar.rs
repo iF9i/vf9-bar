@@ -1200,6 +1200,11 @@ pub fn titles(st: &State, ctx: Ctx) -> (f32, f32) {
     }
 }
 
+/// Our logo is twice as wide as it is high: to stand out among square icons Start gets this much more than one of them.
+pub fn start_more(st: &State) -> f32 {
+    let logo = st.cfg.bar.start_button == StartButton::VF9Bar && !st.cfg.bar.edge.upright();
+    if logo { st.cfg.bar.icon_size } else { 0.0 }
+}
 fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     let (c, edge) = (f.c, edge(st));
     let icon = st.cfg.bar.icon_size;
@@ -1209,8 +1214,10 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     // Without the button there has to be another way to Start, and something else on the island.
     let start = st.cfg.bar.start_button;
     if start != StartButton::Hidden || !st.cfg.general.win_key || tasks.is_empty() {
-        f.add(SLOT, |ui, r| {
-            let a = cell(r, edge, 36.0, 32.0);
+        let more = start_more(st);
+        let size = icon + more;
+        f.add(SLOT + more, |ui, r| {
+            let a = cell(r, edge, 36.0 + more, 32.0);
             let open = st.start_on == Some(ctx.monitor);
             let logo = || st.logo(st.cfg.look.logo).map_or(Drawn::Squares, |b| Drawn::Mark(b, open));
             let draw = match start {
@@ -1219,7 +1226,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
                 _ => logo(),
             };
             let line = open && !draw.turns() && st.cfg.bar.marks != Marks::None;
-            ui.out.sprites.push(Sprite { key: START.into(), r: a.center(icon, icon), draw, badge: None, magnify: true });
+            ui.out.sprites.push(Sprite { key: START.into(), r: a.center(size, size), draw, badge: None, magnify: true });
             if line {
                 let w = if st.cfg.bar.marks == Marks::Lines { icon } else { ON };
                 ui.out.sprites.push(Sprite { key: format!("dot:{START}"), r: mark(r, edge, edge.turn(r.center_point()).0 - w / 2.0, w), draw: Drawn::Dot(c.accent), badge: None, magnify: false });

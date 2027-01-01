@@ -58,7 +58,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     // As an island the pill has a place of its own.
     items.retain(|i| !(isle && i.kind == Island::Pill));
     // The apps take what the others leave.
-    let always = if bar.recycle_bin { 2.0 } else { 1.0 } * bar::SLOT;
+    let always = if bar.recycle_bin { 2.0 } else { 1.0 } * bar::SLOT + bar::start_more(st);
     let owner = grown.map(|(i, _)| i);
     let (n, titles) = (st.tasks_on(ctx.monitor).len(), bar::titles(st, *ctx).1);
     loop {
