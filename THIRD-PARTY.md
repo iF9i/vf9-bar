@@ -1,6 +1,6 @@
 # Parts by others
 
-VF9 Bar itself is under the GPL 3.0 (`LICENSE`) and made from [Smooth](https://github.com/fursonek/smooth) by fursonek and contributors.
+VF9 Bar itself is under the GPL 3.0 (`LICENSE`) and made from [BirdBar](https://github.com/bbirdg/BirdBar) by BlackBird, which is made from [Smooth](https://github.com/fursonek/smooth) by fursonek and contributors.
 
 ## Modules of PawnIO
 

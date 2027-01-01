@@ -877,7 +877,8 @@ fn bar(l: &mut List) {
             l.pick(tr("Shape"), "", picks!(cfg.bar.island_floating, bar.island_floating; tr("Attached to the edge") => false, tr("Floating") => true));
             let up = cfg.bar.prayer_up();
             let home = |up: bool| -> Change { Rc::new(move |c: &mut Config| c.bar.put_prayer(up)) };
-            l.pick(tr("Next prayer"), "", &[(tr("On the bar below"), !up, home(false)), (tr("On the island"), up, home(true))]);
+            let due = if cfg.bar.island_simple && up { tr("The simple island tells of it when it is due") } else { "" };
+            l.pick(tr("Next prayer"), due, &[(tr("On the bar below"), !up, home(false)), (tr("On the island"), up, home(true))]);
             l.toggle(tr("Simple island"), tr("Only the cover, the time and the sound wave"), cfg.bar.island_simple, |c| c.bar.island_simple ^= true);
             l.pick(tr("Open it"), "", picks!(cfg.bar.island_click, bar.island_click; tr("By pointing") => false, tr("With a click") => true));
             if l.find.is_some() || cfg.bar.hide != Hide::Never {
@@ -1144,16 +1145,22 @@ fn status(l: &mut List) {
         l.switch(name, "", on, Act::Set(Rc::new(move |c| c.status.show(s, !on))));
     };
     let clock = cfg.status.shows(Symbol::Clock);
-    symbol(l, tr("Clock"), Symbol::Clock);
-    if l.find.is_some() || clock {
+    // The island at the top tells the time its own way: these would change nothing.
+    let isle = cfg.bar.floats_home();
+    if !isle {
+        symbol(l, tr("Clock"), Symbol::Clock);
+    }
+    if l.find.is_some() || clock || isle {
         l.toggle(tr("Show seconds"), "", cfg.status.seconds, |c| c.status.seconds ^= true);
     }
-    let widest = DateShows::ALL.iter().map(|d| l.ui.p.measure(&date_name(st, *d), ty::BODY, 600)).fold(0.0, f32::max);
-    l.select(tr("Date"), "", &date_name(st, cfg.status.date), widest, Menu::Date);
-    if l.find.is_some() || clock && cfg.status.date != DateShows::Off {
-        l.toggle(tr("Date below the time"), "", cfg.status.two_lines, |c| c.status.two_lines ^= true);
+    if !isle {
+        let widest = DateShows::ALL.iter().map(|d| l.ui.p.measure(&date_name(st, *d), ty::BODY, 600)).fold(0.0, f32::max);
+        l.select(tr("Date"), "", &date_name(st, cfg.status.date), widest, Menu::Date);
+        if l.find.is_some() || clock && cfg.status.date != DateShows::Off {
+            l.toggle(tr("Date below the time"), "", cfg.status.two_lines, |c| c.status.two_lines ^= true);
+        }
+        l.pick(tr("A click on the clock opens"), "", picks!(cfg.status.calendar, status.calendar; tr("Home") => false, tr("Calendar") => true));
     }
-    l.pick(tr("A click on the clock opens"), "", picks!(cfg.status.calendar, status.calendar; tr("Home") => false, tr("Calendar") => true));
     l.section(tr("On the bar"));
     if l.find.is_some() || cfg.weather.at().is_some() {
         symbol(l, tr("Weather"), Symbol::Weather);
@@ -1217,7 +1224,9 @@ fn pill(l: &mut List) {
             l.switch(&title, "", on, Act::Set(Rc::new(move |c| if on { c.pill.quiet.push(app.clone()) } else { c.pill.quiet.retain(|q| *q != app) })));
         }
         l.toggle(tr("Show new songs in the pill"), tr("For a moment, also while it shows something else"), cfg.home.new_songs, |c| c.home.new_songs ^= true);
-        l.toggle(tr("Keys for the music"), tr("Previous, pause and next while you point at the pill"), cfg.pill.keys, |c| c.pill.keys ^= true);
+        if !cfg.bar.floats_home() {
+            l.toggle(tr("Keys for the music"), tr("Previous, pause and next while you point at the pill"), cfg.pill.keys, |c| c.pill.keys ^= true);
+        }
         l.toggle(tr("How far the song is"), tr("A thin line at the bottom of the pill"), cfg.pill.progress, |c| c.pill.progress ^= true);
         l.toggle(tr("The player on its own"), tr("A click on the music opens only the player instead of all of Home"), cfg.pill.player, |c| c.pill.player ^= true);
         l.toggle(tr("Lyrics"), tr("Title and artist of what plays go to lrclib.net"), cfg.pill.lyrics, |c| c.pill.lyrics ^= true);
@@ -1768,7 +1777,7 @@ fn about(l: &mut List) {
         (Stage::Rest, None) => l.button(&title, "", tr("Look for a new one"), Act::LookForUpdate),
     }
     l.toggle(tr("Look for new versions"), tr("Asks GitHub a few times a day; nothing is installed by itself"), cfg.general.updates, |c| c.general.updates ^= true);
-    l.note(tr("Free software, GPL 3.0. Based on Smooth by fursonek and contributors. Not affiliated with Microsoft."));
+    l.note(tr("Free software, GPL 3.0. Based on BirdBar / Smooth by BlackBird, fursonek and contributors. Not affiliated with Microsoft."));
     l.button(tr("Quit"), tr("The Windows taskbar comes back at once"), tr("Quit"), Act::Quit);
 }
 

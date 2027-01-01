@@ -1877,7 +1877,8 @@ impl Config {
     }
     /// Are the prayer times on show anywhere? Then the pill tells of them too.
     pub fn prays(&self) -> bool {
-        self.bar.zone(Island::Prayers).is_some() || self.pill.at_rest == AtRest::Prayers
+        let on_island = self.bar.floats_home() && self.bar.prayer_up();
+        on_island || self.bar.zone(Island::Prayers).is_some() || self.pill.at_rest == AtRest::Prayers
     }
     /// Take a town. The first one of somebody who only shows the prayer times does not bring the weather along.
     pub fn settle(&mut self, town: Town) {
@@ -2761,6 +2762,19 @@ mod older_vf9_tests {
 #[cfg(test)]
 mod group_tests {
     use super::*;
+    #[test]
+    fn a_prayer_told_on_the_island_still_rings() {
+        let mut c = Config::default();
+        assert!(!c.prays());
+        c.bar.island = true;
+        c.bar.put_prayer(true);
+        assert!(c.prays(), "the reminder and the pause at the adhan stay");
+        c.bar.put_prayer(false);
+        assert!(c.prays());
+        c.bar.put_prayer(true);
+        c.bar.island = false;
+        assert!(!c.prays(), "without the island nothing shows them");
+    }
     #[test]
     fn the_next_prayer_is_told_in_one_place() {
         let mut c = Config::default();

@@ -1420,23 +1420,25 @@ fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
         f.gap(8.0);
         cover(f, st, t);
         f.gap(14.0);
-        island_tail(f, st, false);
+        island_tail(f, st, false, false);
         f.add(26.0, |ui, r| ui.out.wave = Some((r.center(26.0, 20.0), music_color(st))));
         f.gap(16.0);
         return;
     }
     let idle = now == Pill::Idle;
-    if idle {
-        f.gap(18.0);
-    } else {
+    // What was chosen for the resting pill is said on the island too, the greeting first of all.
+    let said = !idle || !st.cfg.bar.island_simple && st.cfg.pill.at_rest != AtRest::Nothing;
+    if said {
         says(f, st, ctx, now.clone(), wide);
+    } else {
+        f.gap(18.0);
     }
     if idle || matches!(now, Pill::Timer | Pill::Media | Pill::Next(..) | Pill::Prayer(..)) {
-        island_tail(f, st, idle);
+        island_tail(f, st, idle, said);
     }
 }
 /// What the island at the top tells after the rest: the time, and at rest also what was chosen for it.
-fn island_tail(f: &mut Flow, st: &State, idle: bool) {
+fn island_tail(f: &mut Flow, st: &State, idle: bool, said: bool) {
     let c = f.c;
     let bar = &st.cfg.bar;
     if bar.island_controls {
@@ -1454,23 +1456,30 @@ fn island_tail(f: &mut Flow, st: &State, idle: bool) {
             f.gap(8.0);
         }
     }
-    if !idle && !bar.island_simple {
+    if said && !bar.island_simple {
         f.gap(4.0);
         f.add(1.0, |ui, r| ui.p.fill(r.inset(0.0, 12.0), 0.0, c.line));
         f.gap(12.0);
     }
-    if idle && bar.island_date && !bar.island_simple {
+    if idle && bar.island_date && !bar.island_simple && st.cfg.pill.at_rest != AtRest::Date {
         f.text(&st.bar_date(DateShows::Day), ty::BODY, 400, c.dim);
         f.gap(10.0);
     }
     f.sized(&st.bar_clock(st.now), &st.bar_clock(20 * 3600), ty::BODY, 600, c.text);
-    if let Some(b) = st.battery.as_ref().filter(|_| idle && bar.island_controls && bar.island_battery && !bar.island_simple) {
+    if let Some(b) = st.battery.as_ref().filter(|_| idle && bar.island_controls && bar.island_battery && !bar.island_simple && st.cfg.status.shows(Symbol::Battery)) {
         f.gap(12.0);
         f.icon(battery_glyph(b), 17.0, battery_color(b, &c, c.text));
         f.gap(3.0);
-        f.sized(&smooth_core::i18n::percent(b.percent), &percent(1.0), ty::SMALL, 400, c.dim);
+        let number = match st.cfg.status.battery_percent {
+            Percentage::Always => true,
+            Percentage::Low => b.percent <= Status::LOW && !b.plugged,
+            Percentage::Never => false,
+        };
+        if number {
+            f.sized(&smooth_core::i18n::percent(b.percent), &percent(1.0), ty::SMALL, 400, c.dim);
+        }
     }
-    if let Some((p, at)) = st.next_prayer().filter(|_| idle && bar.prayer_up() && !bar.island_simple) {
+    if let Some((p, at)) = st.next_prayer().filter(|_| idle && bar.prayer_up() && !bar.island_simple && st.cfg.pill.at_rest != AtRest::Prayers) {
         let left = at - st.utc;
         let soon = (0..=15 * 60).contains(&left);
         f.gap(40.0);
