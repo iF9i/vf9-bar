@@ -1,0 +1,139 @@
+<!doctype html>
+<meta charset="utf-8">
+<!-- The film of the README: every panel is a layer the program drew itself (vf9bar --render layers),
+     and render(t) puts them in place. Same t, same picture. See make.mjs. -->
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{width:1920px;height:1080px;overflow:hidden;background:#071126;font-family:V,"Segoe UI",sans-serif}
+#stage,#light,#dark,#ui{position:absolute;left:0;top:0;width:1920px;height:1080px}
+#stage,#ui{overflow:hidden}
+.world{position:absolute;left:0;top:0;width:1920px;height:1080px;transform-origin:0 0}
+.bg{position:absolute;inset:-700px}
+#dark .bg{background:radial-gradient(900px 620px at 58% 68%,#1f63d6aa,#1f63d600 70%),radial-gradient(1000px 700px at 30% 30%,#15397f,#15397f00 70%),#071126}
+#light .bg{background:radial-gradient(900px 620px at 58% 68%,#7fb4ff,#7fb4ff00 70%),radial-gradient(1000px 700px at 30% 30%,#ffffff,#ffffff00 70%),#c9d9f4}
+.wing{position:absolute;width:1900px;height:520px;border-radius:50%;left:-260px;top:170px;transform:rotate(-17deg);background:linear-gradient(90deg,#3da2ff00,#3da2ff30 45%,#3da2ff00)}
+.glass{position:absolute;left:0;top:0;transform-origin:50% 100%;border:1px solid var(--rim);background:linear-gradient(var(--top),var(--bottom));backdrop-filter:blur(34px) saturate(1.25);box-shadow:0 24px 60px rgba(0,0,0,.35),0 3px 10px rgba(0,0,0,.25);overflow:hidden}
+.glass img{position:absolute;display:block}
+.bars{position:absolute;display:flex;align-items:center;gap:2.5px}
+.bars i{flex:1;border-radius:3px}
+#cursor{position:absolute;left:0;top:0;width:26px;filter:drop-shadow(0 2px 4px #0008)}
+#ripple{position:absolute;width:60px;height:60px;margin:-30px;border-radius:50%;border:3px solid #6fbaff}
+.cap{position:absolute;direction:rtl;text-align:center;color:#f4f7ff;text-shadow:0 4px 30px #000a;white-space:nowrap}
+.en .cap,.en #end{direction:ltr}
+.cap b{display:block;font-weight:900;font-size:64px;line-height:1.35}
+.cap span{display:block;font-weight:500;font-size:30px;color:#b9c8ea}
+.cap.ink{color:#0a1734;text-shadow:0 2px 20px #fff9}.cap.ink span{color:#2f4470}
+#end{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:18px;background:#071126e8;color:#f4f7ff;direction:rtl}
+#end img{width:300px;filter:brightness(0) invert(1)}
+#end b{font-weight:900;font-size:84px}
+#end span{font-weight:500;font-size:36px;color:#b9c8ea}
+#end u{direction:ltr;text-decoration:none;font-weight:900;font-size:56px;color:#6fbaff}
+</style>
+<body>
+<div id="stage"><div id="dark"><div class="world"><div class="bg"></div><div class="wing"></div></div></div><div id="light"><div class="world"><div class="bg"></div><div class="wing"></div></div></div></div>
+<div id="ui"></div>
+<script src="data.js"></script>
+<script>
+const W=1920,H=1080,$=(t,p,c)=>{const e=document.createElement(t);if(c)e.className=c;p&&p.append(e);return e};
+const clamp=x=>Math.min(1,Math.max(0,x)),smooth=x=>{x=clamp(x);return x*x*x*(x*(x*6-15)+10)},mix=(a,b,k)=>a+(b-a)*k;
+// A spring that overshoots a little, as the panels of the program do.
+const spring=l=>l<=0?0:1-Math.exp(-9*l)*(Math.cos(10*l)+.35*Math.sin(10*l));
+const font=(w,f)=>new FontFace('V',`url(${DATA.fonts}/${f})`,{weight:w});
+for(const [w,f] of [[500,'VF9BrandSans-Medium.ttf'],[900,'VF9BrandDisplay-Black.ttf']])document.fonts.add(font(w,f));
+
+const rgba=c=>`rgba(${c.slice(0,3).map(v=>Math.round(v*255))},${c[3]})`;
+function layer(set,key,world){
+  const d=DATA.sets[set],v=d.views[key],pal=d.views.palette,[,,w,h]=v.at,g=$('div',world,'glass');
+  g.style.cssText=`width:${w}px;height:${h}px;border-radius:${v.radius}px;--rim:${rgba(pal.rim)};--top:${rgba(pal.top)};--bottom:${rgba(pal.bottom)}`;
+  const put=(file,[x,y,a,b])=>{const i=$('img',g);i.src=`${d.dir}/${file}`;i.style.cssText=`left:${x}px;top:${y}px;width:${a}px;height:${b}px`;return i};
+  put(v.file,[0,0,w,h]);
+  for(const s of v.sprites)put(s.file,s.at);
+  const o={g,w,h,at:v.at};
+  if(v.wave){const [x,y,a,b]=v.wave.at,box=$('div',g,'bars');box.style.cssText=`left:${x}px;top:${y}px;width:${a}px;height:${b}px`;o.bars=[...Array(5)].map(()=>{const i=$('i',box);i.style.background=rgba(v.wave.colour);return i})}
+  return o;
+}
+function place(o,x,y,scale=1,alpha=1){o.g.style.transform=`translate(${x}px,${y}px) scale(${scale})`;o.g.style.opacity=alpha;o.g.style.display=alpha<=0?'none':''}
+// A panel that springs up at a and leaves at b.
+function panel(o,t,a,b,x,y,from=26){const k=spring(t-a),out=smooth((t-b)/.25);place(o,x,y+(1-k)*from+out*18,(.9+.1*k)*(1-.04*out),t<a?0:clamp((t-a)/.16)*(1-out))}
+
+const dark=document.querySelector('#dark .world'),light=document.querySelector('#light .world');
+const barOf=(set,prefix,world)=>Object.keys(DATA.sets[set].views).filter(k=>k.startsWith(prefix)&&!k.endsWith('/pill')).map(k=>layer(set,k,world));
+const bar=barOf('isl','island/',dark),barLight=barOf('ltb','island/',light);
+const start=layer('ly','start',dark),home=layer('ly','home',dark),quick=layer('ly','quick',dark),clips=layer('ly','clips',dark);
+const pills=['pill-greeting','pill-music','pill-prayer'].map(k=>layer('isl',k,dark));
+const homeL=layer('lt','home',light),quickL=layer('lt','quick',light),clipsL=layer('lt','clips',light);
+
+const cursor=$('div',dark);cursor.id='cursor';
+cursor.innerHTML='<svg viewBox="0 0 24 24"><path d="M4 2l15 11h-6.6l3.8 7.4-3 1.5-3.8-7.6L4 19z" fill="#fff" stroke="#000" stroke-width="1.3"/></svg>';
+cursor.style.position='absolute';cursor.style.width='26px';
+const ripple=$('div',dark);ripple.id='ripple';
+
+// [time, centre x, centre y, zoom]
+// Where the Start button is, which is where the pointer goes and the menu rises.
+const apps=DATA.sets.isl.views['island/apps'],mark=apps.sprites.find(s=>s.key.startsWith('start')).at;
+const sx=apps.at[0]+mark[0]+mark[2]/2,sy=apps.at[1]+mark[1]+mark[3]/2;
+const CAM=[[0,960,585,1.08],[3,960,560,1.02],[4.2,sx,700,1.24],[6.5,sx,700,1.27],[7.3,960,170,1.9],[10.6,960,170,2.02],[11.7,960,460,1.1],[13.4,960,470,1.13],[14.4,660,752,1.17],[16.2,660,752,1.2],[17.2,700,700,1.1],[19,960,560,1.02],[21,960,585,1.08]];
+const CUR=[[2.6,1300,760],[3.75,sx,sy],[4.6,sx+4,sy],[5.9,800,660],[7.4,1260,330],[10.9,970,26],[12.2,1180,520],[14,1250,900],[15.4,1070,700],[17,1300,900]];
+const CLICKS=[3.8,11.05];
+function track(keys,t){let i=0;while(i<keys.length-2&&t>=keys[i+1][0])i++;const a=keys[i],b=keys[i+1],k=smooth((t-a[0])/(b[0]-a[0]));return a.slice(1).map((v,j)=>mix(v,b[j+1],k))}
+
+const ar=DATA.lang==='ar';
+if(!ar){const u=document.getElementById('ui');u.className='en'}
+// [from, to, Arabic title and line, English title and line, x, y, ink]
+const CAPS=[[.7,3,['VF9 Bar','شريط مهام عائم بشكلك أنت'],['VF9 Bar','A floating taskbar, your way'],960,380],
+  [3.9,6.5,['ابدأ والبحث','برامجك وملفاتك بضغطة'],['Start and search','Apps and files, one click'],960,40],
+  [7.2,10.6,['الجزيرة فوق','تحية، موسيقى، وتذكير بالصلاة'],['An island on top','Greeting, music, prayer reminder'],960,640],
+  [11.5,13.5,['يومك في لوحة','الساعة والمهام والموسيقى'],['Your day','Clock, to-dos and music'],1570,440],
+  [14,16.2,['كل شي قريب','الإعدادات السريعة واللي نسخته'],['Everything close','Quick settings and what you copied'],960,30],
+  [16.9,18.7,['فاتح أو داكن','يتبع ويندوز أو على كيفك'],['Light or dark','Like Windows, or as you like'],960,30,'ink']];
+const caps=CAPS.map(([a,b,arabic,english,x,y,ink])=>{const [h,p]=ar?arabic:english;const c=$('div',document.getElementById('ui'),'cap '+(ink||''));c.innerHTML=`<b>${h}</b><span>${p}</span>`;return{c,a,b,x,y}});
+const end=$('div',document.getElementById('ui'));end.id='end';
+end.innerHTML=`<img src="${DATA.logo}"><b>VF9 Bar</b><span>${ar?'مجاني · مفتوح المصدر · ويندوز 11':'Free · open source · Windows 11'}</span><u>vf9.dev/bar</u><span style="font-size:22px;opacity:.7">${ar?'مبني على BirdBar من BlackBird، وSmooth من fursonek والمساهمين':'Built on BirdBar by BlackBird, and Smooth by fursonek and contributors'}</span>`;
+
+window.DURATION=21;
+window.render=t=>{
+  const [cx,cy,z]=track(CAM,t),move=`translate(${W/2-cx*z}px,${H/2-cy*z}px) scale(${z})`;
+  dark.style.transform=light.style.transform=move;
+  for(const w of document.querySelectorAll('.wing'))w.style.transform=`translate(${Math.sin(t*.3)*110}px,${Math.cos(t*.23)*40}px) rotate(-17deg)`;
+
+  // The bar's parts come up one after another, from the middle out.
+  for(const set of [bar,barLight])for(const o of set){const d=Math.abs(o.at[0]+o.w/2-850)/3200,k=spring(t-.25-d);place(o,o.at[0],o.at[1]+(1-k)*90,1,clamp((t-.25-d)/.2))}
+
+  panel(start,t,3.85,6.55,sx-320,412);
+
+  // The island: drops from the top, then is what it has to tell.
+  const drop=spring(t-6.6),times=[6.6,8.1,9.5,99];
+  const n=t<times[1]?0:t<times[2]?1:2,k=spring(t-times[n]),wide=n?mix(pills[n-1].w,pills[n].w,k):pills[0].w;
+  pills.forEach((p,i)=>{
+    const seen=i===n?(n?clamp((t-times[n])/.22):1):i===n-1?1-clamp((t-times[n])/.14):0;
+    p.g.style.width=wide+'px';
+    for(const img of p.g.querySelectorAll('img,.bars'))img.style.opacity=seen;
+    place(p,960-wide/2,mix(-70,8,drop),1,t<6.6||t>=16.4?0:seen>0?1:0);
+    if(i!==n)p.g.style.display='none';
+    p.bars?.forEach((b,j)=>b.style.height=20+75*Math.abs(Math.sin(t*5.1+j*1.7)*Math.cos(t*2.3+j*.9))+'%');
+  });
+
+  panel(home,t,11.1,13.6,732,62,-30);
+  panel(quick,t,14.05,99,856,558);
+  panel(clips,t,14.25,99,36,454);
+  place(homeL,732,62,1,0);
+  place(quickL,856,558);place(clipsL,36,454);
+
+  // The light look opens as a circle over the dark one.
+  const wipe=smooth((t-16.3)/.75),lightStage=document.getElementById('light');
+  lightStage.style.clipPath=`circle(${wipe*2300}px at 70% 75%)`;
+  lightStage.style.display=wipe>0?'':'none';
+
+  const [px,py]=track(CUR,t),press=CLICKS.find(c=>t>=c&&t<c+.45);
+  cursor.style.left=px+'px';cursor.style.top=py+'px';cursor.style.opacity=clamp((t-2.6)/.3)*(1-clamp((t-16)/.3))*(1-clamp((t-6.6)/.3)+clamp((t-10.2)/.3));
+  cursor.style.transform=`scale(${press&&t<press+.14?.82:1})`;
+  ripple.style.display=press?'':'none';
+  if(press){const r=(t-press)/.45;ripple.style.left=px+'px';ripple.style.top=py+'px';ripple.style.transform=`scale(${.3+r})`;ripple.style.opacity=1-r}
+
+  for(const {c,a,b,x,y} of caps){const k=smooth((t-a)/.45),out=smooth((t-b+.3)/.3);c.style.opacity=t<a||t>=b?0:k*(1-out);c.style.left=x-c.offsetWidth/2+'px';c.style.top=y+(1-k)*34+'px'}
+  const e=smooth((t-18.75)/.5),gone=smooth((t-20.6)/.4);
+  end.style.opacity=e*(1-gone);end.style.display=e?'':'none';
+  document.getElementById('stage').style.opacity=clamp(t/.35)*(1-gone);
+};
+</script>
+</body>

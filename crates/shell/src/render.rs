@@ -90,6 +90,8 @@ pub fn run(args: &[String]) -> Result<()> {
             crate::icons::SIZE.store(256, std::sync::atomic::Ordering::Relaxed);
             let picture = |f: &str| val(f).and_then(|p| os::image::load(p, 512).ok()).map(|p| Bitmap::new(p.w, p.h, p.bgra));
             let mut icons = std::collections::HashMap::from([("Notes".to_string(), picture("icon")), ("MSEdge".to_string(), picture("edge"))]);
+            // Without a picture given, the usual one is looked for.
+            icons.retain(|_, picture| picture.is_some());
             icons.insert(format!("{}{}", crate::icons::FACE, val("face").unwrap_or("")), picture("face"));
             let staged = || {
                 let mut st = demo(!has("light"), None, val("accent").and_then(Color::parse));

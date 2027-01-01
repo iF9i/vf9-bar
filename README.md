@@ -4,7 +4,7 @@
 <p align="center"><a href="https://github.com/iF9i/vf9-bar/releases/latest/download/VF9Bar-Setup.exe"><img src="docs/images/download-ar.svg" height="76" alt="حمّل VF9 Bar"></a></p>
 <p align="center"><a href="README.en.md"><b>English</b></a> · <a href="CHANGELOG.md">وش الجديد</a> · <a href="https://github.com/iF9i/vf9-bar/issues">بلّغ عن مشكلة</a> · <a href="https://vf9.dev/bar/">صفحتنا</a></p>
 
-<p align="center"><img src="docs/images/film-ar.gif" width="100%" alt="VF9 Bar: start and search, prayer times, quick settings and what you copied, opening above the bar"></p>
+<p align="center"><picture><source srcset="docs/images/film-ar.avif" type="image/avif"><img src="docs/images/film-ar.webp" width="100%" alt="VF9 Bar: start and search, the island with prayer times, quick settings and what you copied, dark and light"></picture></p>
 
 <div dir="rtl">
 
