@@ -55,7 +55,7 @@ pub fn draw(ui: &mut Ui, p: Page) {
     let mut nav = a.cut_left(NAV).inset(12.0, 14.0);
     let mut top = nav.cut_top(46.0);
     top.cut_left(8.0);
-    mark(ui, top.cut_left(38.0).center(40.0, 40.0));
+    mark(ui, top.cut_left(46.0).center(48.0, 48.0));
     top.cut_left(10.0);
     ui.text(smooth_core::APP, top, ty::HEAD, 600, c.text);
     nav.cut_top(4.0);
