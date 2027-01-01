@@ -147,7 +147,7 @@ pub fn floats(st: &State, w: &What) -> bool {
     if st.cfg.bar.floats_home() && owner == Some(Island::Pill) {
         return false;
     }
-    owner.is_some() && (st.cfg.bar.floats() || *w == What::Start && (st.cfg.search.start_at != StartAt::Pill || st.cfg.bar.floats_home()))
+    owner.is_some() && (st.cfg.bar.floats() || *w == What::Start && st.cfg.search.start_at != StartAt::Pill)
 }
 
 /// The island that normally expands, even when the panel is set to float.
@@ -2253,6 +2253,11 @@ mod tests {
                 assert_eq!(floats(&st, &What::Home), floating, "the others do not care");
             }
         }
+        // With the island at the top, Start still grows out of the apps down here.
+        (st.cfg.bar.floating_panels, st.cfg.bar.edge, st.cfg.search.start_at) = (false, Edge::Bottom, StartAt::Pill);
+        st.cfg.bar.island = true;
+        assert!(!floats(&st, &What::Start));
+        assert_eq!(panel_owner(&st, &What::Start), Some(Island::Apps));
     }
     #[test]
     fn the_bar_leaves_only_when_nobody_needs_it() {
