@@ -457,6 +457,8 @@ pub struct Painter<'a> {
     base: Matrix3x2,
     pub scale: f32,
     pub size: (f32, f32),
+    /// Kept free above what `area` hands out, for a strip over a page.
+    pub top: f32,
     /// What can really be seen of the area; anything outside is not worth drawing.
     seen: Rect,
     clips: Vec<Rect>,
@@ -481,7 +483,7 @@ impl<'a> Painter<'a> {
             dc.SetTransform(&base);
             dc.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
         }
-        Self { dc, gfx, base, scale, size, seen: rect(0.0, 0.0, size.0, size.1), clips: vec![], mirrored: false, verbatim: Cell::new(false) }
+        Self { dc, gfx, base, scale, size, top: 0.0, seen: rect(0.0, 0.0, size.0, size.1), clips: vec![], mirrored: false, verbatim: Cell::new(false) }
     }
     /// Lay everything out from right to left. Who draws goes on counting from the left; only here it is turned around.
     /// Pictures, rings and the letters themselves stay as they are.
@@ -523,7 +525,7 @@ impl<'a> Painter<'a> {
         &self.gfx.shared
     }
     pub fn area(&self) -> Rect {
-        rect(0.0, 0.0, self.size.0, self.size.1)
+        rect(0.0, self.top, self.size.0, self.size.1 - self.top)
     }
     /// Whether any of `a` shows.
     pub fn sees(&self, a: Rect) -> bool {

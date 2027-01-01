@@ -781,7 +781,8 @@ fn part_of_bar(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 });
             }
             let shown = symbols(st);
-            if !shown.is_empty() {
+            // Up on the island, where that was chosen.
+            if !shown.is_empty() && !(st.cfg.bar.floats_home() && st.cfg.bar.island_controls) {
                 let words = status(st);
                 chunk(f, tr("Quick settings"), words.join(comma()), Some(words.join(" · ")), Act::Toggle(What::Quick(Quick::Main)), &mut |f| {
                     for (n, s) in shown.iter().enumerate() {
@@ -812,6 +813,15 @@ fn part_of_bar(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                         }
                     }
                 });
+            }
+            let isle = st.cfg.bar.floats_home();
+            // The island at the top tells the time, and nothing is said twice.
+            if isle {
+                f.gap(6.0);
+                if f.x <= 12.0 {
+                    f.x = 0.0;
+                }
+                return;
             }
             // All of a date in numbers is too long for an upright bar.
             let date = st.bar_date(if f.down && st.cfg.status.date != DateShows::Off { DateShows::Day } else { st.cfg.status.date });
@@ -1401,7 +1411,63 @@ fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
     } else {
         0.0
     };
-    says(f, st, ctx, now, wide);
+    if !st.cfg.bar.floats_home() {
+        return says(f, st, ctx, now, wide);
+    }
+    let idle = now == Pill::Idle;
+    if idle {
+        f.gap(18.0);
+    } else {
+        says(f, st, ctx, now.clone(), wide);
+    }
+    if idle || matches!(now, Pill::Timer | Pill::Media | Pill::Next(..) | Pill::Prayer(..)) {
+        island_tail(f, st, idle);
+    }
+}
+/// What the island at the top tells after the rest: the time, and at rest also what was chosen for it.
+fn island_tail(f: &mut Flow, st: &State, idle: bool) {
+    let c = f.c;
+    let bar = &st.cfg.bar;
+    if bar.island_controls {
+        for s in symbols(st) {
+            let (glyph, col) = match s {
+                Symbol::Microphone => (g::MIC, c.warn),
+                Symbol::Camera => (g::CAMERA, c.good),
+                Symbol::Network if st.net.flight => (g::AIRPLANE, c.text),
+                Symbol::Network => (net_glyph(st), if st.net.online { c.text } else { c.dim }),
+                Symbol::Sound => (volume_glyph(st), if st.sound.muted { c.dim } else { c.text }),
+                _ => continue,
+            };
+            f.icon(glyph, 14.0, col);
+            f.gap(8.0);
+        }
+    }
+    if !idle {
+        f.gap(4.0);
+        f.add(1.0, |ui, r| ui.p.fill(r.inset(0.0, 12.0), 0.0, c.line));
+        f.gap(12.0);
+    }
+    if idle && bar.island_date {
+        f.text(&st.bar_date(DateShows::Day), ty::BODY, 400, c.dim);
+        f.gap(10.0);
+    }
+    f.sized(&st.bar_clock(st.now), &st.bar_clock(20 * 3600), ty::BODY, 600, c.text);
+    if let Some(b) = st.battery.as_ref().filter(|_| idle && bar.island_controls && bar.island_battery) {
+        f.gap(12.0);
+        f.icon(battery_glyph(b), 17.0, battery_color(b, &c, c.text));
+        f.gap(3.0);
+        f.sized(&smooth_core::i18n::percent(b.percent), &percent(1.0), ty::SMALL, 400, c.dim);
+    }
+    if let Some((p, at)) = st.next_prayer().filter(|_| idle && bar.island_prayer) {
+        let left = at - st.utc;
+        let soon = (0..=15 * 60).contains(&left);
+        f.gap(40.0);
+        f.text(tr(p.name()), ty::BODY, 400, c.dim);
+        f.gap(6.0);
+        let when = if soon { prayers::away(left) } else { prayers::clock(st, at) };
+        f.text(&when, ty::BODY, 600, if soon { c.accent } else { c.text });
+    }
+    f.gap(18.0);
 }
 /// What comes up only for a moment stays as `wide` as what was there, as far as it can, so that the neighbours keep their places.
 fn says(f: &mut Flow, st: &State, ctx: Ctx, what: Pill, wide: f32) {

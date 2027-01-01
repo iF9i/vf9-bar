@@ -132,6 +132,14 @@ const WINDOW_DRAG: f32 = 14.0;
 /// How long the pill shows the volume or the brightness.
 const LEVEL: Duration = Duration::from_millis(1500);
 
+/// Does the island at the top open when it is only pointed at? Never over what it is telling just then.
+fn island_opens(st: &State, monitor: isize, slot: Slot, w: &What) -> bool {
+    st.cfg.bar.floats_home()
+        && !st.cfg.bar.island_click
+        && slot == Slot::Bar(Island::Pill)
+        && matches!(w, What::Home | What::Player)
+        && !matches!(st.pill(monitor), Pill::Toast | Pill::Volume | Pill::Shot)
+}
 fn preview_widget(w: &What) -> bool {
     matches!(w, What::Joined(_)) || matches!(w, What::Widget(i) if i.meter() || *i == Island::Batteries)
 }
@@ -176,6 +184,14 @@ impl App {
 
     /// The pointer moved on screen `n`; if the bar is away, see whether it is being called.
     fn at_the_edge(&mut self, n: usize) {
+        // A pointer that rests at the top calls the island, if that has gone.
+        if self.screens[n].tucked && !self.waiting(Tick::IslandCall) && self.at_top(&self.screens[n]) {
+            if self.st.cfg.bar.edge_glow {
+                let at = self.screens[n].along(self.last);
+                self.screens[n].touched_top(self.motion, at);
+            }
+            self.after(Tick::IslandCall, 200);
+        }
         // What is full screen has the edge to itself: a video has buttons there, and in a game the
         // pointer goes anywhere without being seen.
         if self.screens[n].side == Side::Here || self.waiting(Tick::Reveal) || self.covered.contains(&self.screens[n].m.id) {
@@ -599,18 +615,18 @@ impl App {
         };
         // The pictures of its windows are what one points at an app for.
         let rest = if calling { 1000 } else { [450, 250][windows.is_some() as usize] };
-        if let (Some((win, Slot::Bar(_), _)), Some((Act::Toggle(w), _))) = (hit, &spot) {
-            if preview_widget(w) && self.st.pin(w).is_none() {
+        if let (Some((win, slot @ Slot::Bar(_), _)), Some((Act::Toggle(w), _))) = (hit, &spot) {
+            if (preview_widget(w) || self.index(win).is_some_and(|n| island_opens(&self.st, self.screens[n].m.id, slot, w))) && self.st.pin(w).is_none() {
                 if self.soft && self.index(win).is_some_and(|n| self.is_open(w, self.screens[n].m.id)) {
                     self.cancel(Tick::Unhover);
                 } else if self.soft || self.panel().is_none() {
-                    self.after(Tick::Tip, rest);
+                    self.after(Tick::Tip, if preview_widget(w) { rest } else { 180 });
                 }
                 return;
             }
         }
         if self.soft {
-            let over_it = matches!(hit, Some((_, s, _)) if s == Slot::Pop || matches!(s, Slot::Bar(i) if self.panel().and_then(crate::overlay::panel_owner) == Some(i)));
+            let over_it = matches!(hit, Some((_, s, _)) if s == Slot::Pop || matches!(s, Slot::Bar(i) if self.panel().and_then(|w| crate::overlay::panel_owner(&self.st, w)) == Some(i)));
             match (&windows, self.panel()) {
                 (Some(a), Some(What::Windows(b))) if a == b => self.cancel(Tick::Unhover),
                 // From one app to the next without waiting.
@@ -686,7 +702,7 @@ impl App {
             }
         }
         if let (Slot::Bar(_), Act::Toggle(w)) = (slot, &s.act) {
-            if preview_widget(w) && self.st.pin(w).is_none() && (self.soft || self.panel().is_none()) {
+            if (preview_widget(w) || island_opens(&self.st, mon, slot, w)) && self.st.pin(w).is_none() && (self.soft || self.panel().is_none()) {
                 self.cancel(Tick::Unhover);
                 return self.open_soft(w.clone(), mon, r);
             }
@@ -828,6 +844,10 @@ impl App {
     }
 
     fn press(&mut self, h: isize, button: Button, sx: i32, sy: i32) {
+        // The second of two clicks on what stepped aside only calls it back.
+        if self.index(h).is_some_and(|n| self.screens[n].catching()) {
+            return;
+        }
         let Some(n) = self.index(h) else { return };
         self.dropping = false;
         if matches!(self.grab, Grab::Panel { .. } | Grab::Window | Grab::Tray | Grab::Playlist(..) | Grab::Start { .. }) {
@@ -2857,5 +2877,18 @@ mod tests {
         assert!(pointer_moved(&mut origin, (505, 300)));
         assert_eq!(origin, None);
         assert!(pointer_moved(&mut origin, (500, 300)));
+    }
+    #[test]
+    fn the_island_opens_by_pointing_but_never_over_what_it_says() {
+        let mut st = crate::ui::tests::state();
+        let (pill, home) = (Slot::Bar(Island::Pill), What::Home);
+        assert!(!island_opens(&st, 1, pill, &home), "a plain bar waits for the click");
+        st.cfg.bar.island = true;
+        assert!(island_opens(&st, 1, pill, &home));
+        st.volume_until = Some(Instant::now() + std::time::Duration::from_secs(60));
+        assert!(!island_opens(&st, 1, pill, &home), "the volume must stay within reach");
+        st.volume_until = None;
+        st.cfg.bar.island_click = true;
+        assert!(!island_opens(&st, 1, pill, &home));
     }
 }

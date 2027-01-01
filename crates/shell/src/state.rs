@@ -62,6 +62,8 @@ pub enum What {
     Note,
     Settings(Page),
     Welcome(u8),
+    /// To do and notifications, as a page of the island.
+    Lists,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -378,6 +380,8 @@ pub enum Act {
     /// Go to a video call.
     Join(String),
     Tab(Tab),
+    /// A tab on the page of the island for to-dos and notifications.
+    Page(Tab),
     /// Change the settings for this screen, or for all.
     Only(Option<String>),
     /// Copy it and put it where the user was writing.

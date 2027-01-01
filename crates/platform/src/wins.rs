@@ -665,6 +665,9 @@ pub fn bounds(h: isize) -> Option<RECT> {
     seen(hwnd(h))
 }
 /// Does what is visible of a window reach into this part of a monitor (`left, top, right, bottom`)?
+pub fn maximized(h: isize) -> bool {
+    unsafe { windows::Win32::UI::WindowsAndMessaging::IsZoomed(crate::util::hwnd(h)).as_bool() }
+}
 pub fn reaches(h: isize, monitor: isize, (l, t, r, b): (i32, i32, i32, i32)) -> bool {
     unsafe {
         let w = hwnd(h);

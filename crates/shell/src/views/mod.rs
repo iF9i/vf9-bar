@@ -18,6 +18,7 @@ pub mod update;
 pub mod welcome;
 pub mod widgets;
 
+use crate::ui::{g, Role};
 use crate::state::*;
 use crate::ui::{round, Ctx, Ui};
 use smooth_compose::painter::Shared;
@@ -66,6 +67,7 @@ pub fn title(st: &State, w: &What) -> String {
     match w {
         What::Home => tr("Home").into(),
         What::Player => tr("Music").into(),
+        What::Lists => tr("Notifications").into(),
         What::StartFolder(_) => st.start_folder().map_or_else(|| tr("Folder").into(), |f| f.name.clone()),
         What::Calendar => tr("Calendar").into(),
         What::Start => tr("Start").into(),
@@ -131,7 +133,7 @@ fn single_topics(w: &What) -> u32 {
         What::Island(I::Batteries) | What::Widget(I::Batteries) => NET,
         What::Island(I::Prayers) | What::Widget(I::Prayers) => CLOCK | VIEW,
         What::Joined(_) | What::Widget(_) => VIEW,
-        What::Home => MEDIA | SOUND | TIMER | NOTES | ICONS | AGENDA | CLOCK | LISTS | EDIT | VIEW | UPDATE,
+        What::Home | What::Lists => MEDIA | SOUND | TIMER | NOTES | ICONS | AGENDA | CLOCK | LISTS | EDIT | VIEW | UPDATE,
         What::Player => MEDIA | SOUND | ICONS | VIEW | EDIT,
         What::Start | What::StartFolder(_) => SEARCH | ICONS | APPS | EDIT | VIEW,
         What::Calendar => AGENDA | CLOCK | EDIT | VIEW,
@@ -213,6 +215,7 @@ pub fn key(st: &State, w: &What, monitor: isize) -> Key {
         What::Note => (st.toast.as_ref().map_or(String::new(), |t| format!("note{}{}", t.note.id, t.note.title)), String::new()),
         What::Home | What::Player if playlists::open(st) => ("playlists".into(), format!("{:?} {} {}", st.music.place, st.music.newest_first(), st.draft(Field::PlaylistSearch))),
         What::Home => ("home".into(), format!("{:?}", st.tab)),
+        What::Lists => ("lists".into(), format!("{:?}", st.tab)),
         What::Player => ("player".into(), (st.tab == Tab::Lyrics).to_string()),
         What::Clips => (format!("clips{}", st.peek), format!("{:?}", st.sort)),
         // The results are chrome, not a list, and the panel changes size: a page change.
@@ -228,7 +231,60 @@ pub fn key(st: &State, w: &What, monitor: isize) -> Key {
 
 /// Size in units of the interface, before scaling.
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
+    let (width, height) = plain_size(st, sh, ctx, w);
+    match deck(st, w) {
+        true => (width.max(NOTCH_W), (height + STRIP).min(ctx.h - 24.0)),
+        false => (width, height),
+    }
+}
+/// The strip of the island's pages, and the least width of one.
+const STRIP: f32 = 44.0;
+const NOTCH_W: f32 = 432.0;
+/// Whether this is one of the pages of the island.
+fn deck(st: &State, w: &What) -> bool {
+    let page = matches!(w, What::Home | What::Lists | What::Clips) || st.cfg.bar.island_controls && matches!(w, What::Quick(Quick::Main | Quick::Wifi | Quick::Bluetooth | Quick::Sound | Quick::Power));
+    st.cfg.bar.floats_home() && page
+}
+fn strip(ui: &mut Ui, w: &What) {
+    use smooth_core::i18n::tr;
+    let st = ui.st;
+    let h = &st.cfg.home;
+    let pages = [
+        (true, g::HOME, tr("Home"), matches!(w, What::Home), Act::Open(What::Home)),
+        (st.cfg.bar.island_controls, g::SPEED, tr("Quick settings"), matches!(w, What::Quick(_)), Act::Open(What::Quick(Quick::Main))),
+        (h.stash, g::STASH, tr("Clipboard"), *w == What::Clips, Act::Open(What::Clips)),
+        (h.todo, g::TODO, tr("To do"), matches!(w, What::Lists) && st.tab == Tab::Todo, Act::Page(Tab::Todo)),
+        (h.notifications, g::BELL, tr("Notifications"), matches!(w, What::Lists) && st.tab != Tab::Todo, Act::Page(Tab::Notes)),
+        (true, g::SETTINGS, tr("Settings"), false, Act::Open(What::Settings(Page::General))),
+    ];
+    let shown: Vec<_> = pages.into_iter().filter(|p| p.0).collect();
+    let (cell, gap) = (38.0, 6.0);
+    let mut a = ui.p.area();
+    if *w == What::Home {
+        let mut corner = smooth_core::rect(a.right() - 44.0, a.y + 8.0, 36.0, 30.0);
+        ui.pin(&mut corner, w);
+    }
+    if let Some(r) = st.update.newer() {
+        let b = smooth_core::rect(a.x + 10.0, a.y + 9.0, 28.0, 28.0);
+        ui.p.fill(b, 14.0, ui.c.accent.alpha(0.18));
+        ui.p.icon(g::DOWNLOAD, b, 14.0, ui.c.accent);
+        ui.spot(b, &tr("Update to {}").replace("{}", &r.version.to_string()), 14.0, Act::Open(What::Update));
+    }
+    a.cut_top(8.0);
+    let mut row = a.cut_top(30.0).center(shown.len() as f32 * (cell + gap) - gap, 30.0);
+    for (_, glyph, name, on, act) in shown {
+        let r = row.cut_left(cell);
+        row.cut_left(gap);
+        if on {
+            ui.p.fill(r, 15.0, ui.c.raised);
+        }
+        ui.p.icon(glyph, r, 15.0, if on { ui.c.text } else { ui.c.dim });
+        ui.spot(r, name, 15.0, act).role = Role::Radio(on);
+    }
+}
+fn plain_size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
     match w {
+        What::Lists => home::lists_size(st, ctx),
         What::Island(i) => bar::size(st, sh, ctx, *i),
         What::Home => home::size(st, ctx),
         What::Player => home::player_size(st, ctx),
@@ -273,7 +329,16 @@ pub fn radius(st: &State, what: &What, (w, h): (f32, f32)) -> f32 {
 }
 
 pub fn draw(ui: &mut Ui, w: &What) {
+    if deck(ui.st, w) {
+        strip(ui, w);
+        ui.p.top = STRIP;
+    }
+    view(ui, w);
+    ui.p.top = 0.0;
+}
+fn view(ui: &mut Ui, w: &What) {
     match w {
+        What::Lists => home::lists_draw(ui),
         What::Island(i) => bar::draw(ui, *i),
         What::Home => home::draw(ui),
         What::Player => home::draw_player(ui),
@@ -318,7 +383,7 @@ pub fn scroll_fade(w: &What) -> f32 {
 pub fn body(ui: &mut Ui, w: &What) {
     match w {
         What::Home | What::Player if playlists::open(ui.st) => playlists::body(ui, ui.p.area(), *w == What::Player),
-        What::Home | What::Player => home::body(ui),
+        What::Home | What::Player | What::Lists => home::body(ui),
         What::Start => start::body(ui),
         What::StartFolder(_) => start::folder_body(ui),
         What::Clips => clips::body(ui),
@@ -334,6 +399,23 @@ pub fn body(ui: &mut Ui, w: &What) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_island_keeps_its_pages_apart_and_the_controls_where_chosen() {
+        let sh = smooth_compose::Gfx::fonts().unwrap();
+        let mut st = crate::ui::tests::state();
+        let ctx = crate::ui::tests::screen(1080.0);
+        let quick = What::Quick(Quick::Main);
+        st.cfg.bar.island = true;
+        assert!(deck(&st, &What::Home) && deck(&st, &What::Lists) && !deck(&st, &quick), "the controls stay below");
+        assert_eq!(crate::overlay::panel_owner(&st, &quick), Some(smooth_core::config::Island::Status));
+        st.cfg.bar.island_controls = true;
+        assert!(deck(&st, &quick));
+        assert_eq!(crate::overlay::panel_owner(&st, &quick), Some(smooth_core::config::Island::Pill));
+        assert!(deck(&st, &What::Clips), "there is a way back from it");
+        for w in [What::Home, What::Lists, quick] {
+            assert_eq!(size(&st, &sh, ctx, &w).0, NOTCH_W, "{w:?} is as wide as the others");
+        }
+    }
     #[test]
     fn only_the_list_changes_under_the_same_chrome() {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None };

@@ -105,6 +105,8 @@ pub struct Glass {
     veil: SpriteVisual,
     shadow: SpriteVisual,
     rim: ShapeVisual,
+    /// The notch's flares, in the colour of the glass.
+    ears: Vec<CompositionSpriteShape>,
     /// Clipped to the shape; its origin is the overlay's origin.
     pub content: ContainerVisual,
     /// Not clipped; its origin is the overlay's origin too.
@@ -134,15 +136,17 @@ impl Glass {
             x.SetReferenceParameter(h!("g"), &props)?;
             Ok(x)
         };
-        const POS: &str = "Vector2(g.px - g.w * g.ax, g.py - g.h * g.ay)";
-        let pos2 = expr(&HSTRING::from(POS))?;
+        // A shape that touches the top of the screen runs on past it: its corners there are square.
+        let stuck = "(g.py - g.h * g.ay < 0.5 ? g.r : 0)";
+        let from = expr(&HSTRING::from(format!("Vector2(g.px - g.w * g.ax, g.py - g.h * g.ay - {stuck})")))?;
+        let tall = expr(&HSTRING::from(format!("Vector2(g.w, g.h + {stuck})")))?;
         let pos3 = expr(&HSTRING::from("Vector3(g.px - g.w * g.ax, g.py - g.h * g.ay, 0)"))?;
         let size = expr(h!("Vector2(g.w, g.h)"))?;
         let radius = expr(h!("Vector2(Min(g.r, Min(g.w, g.h) / 2), Min(g.r, Min(g.w, g.h) / 2))"))?;
 
         let geo = c.CreateRoundedRectangleGeometry()?;
-        geo.StartAnimation(h!("Offset"), &pos2)?;
-        geo.StartAnimation(h!("Size"), &size)?;
+        geo.StartAnimation(h!("Offset"), &from)?;
+        geo.StartAnimation(h!("Size"), &tall)?;
         geo.StartAnimation(h!("CornerRadius"), &radius)?;
 
         let root = c.CreateContainerVisual()?;
@@ -165,8 +169,8 @@ impl Glass {
         let rim = c.CreateShapeVisual()?;
         rim.SetSize(Vector2 { X: overlay.0, Y: overlay.1 })?;
         let line = c.CreateRoundedRectangleGeometry()?;
-        line.StartAnimation(h!("Offset"), &expr(h!("Vector2(g.px - g.w * g.ax + 0.5, g.py - g.h * g.ay + 0.5)"))?)?;
-        line.StartAnimation(h!("Size"), &expr(h!("Vector2(Max(g.w - 1, 0), Max(g.h - 1, 0))"))?)?;
+        line.StartAnimation(h!("Offset"), &expr(h!("Vector2(g.px - g.w * g.ax + 0.5, g.py - g.h * g.ay + 0.5 - (g.py - g.h * g.ay < 0.5 ? g.r + 1 : 0))"))?)?;
+        line.StartAnimation(h!("Size"), &expr(h!("Vector2(Max(g.w - 1, 0), Max(g.h - 1, 0) + (g.py - g.h * g.ay < 0.5 ? g.r + 1 : 0))"))?)?;
         line.StartAnimation(h!("CornerRadius"), &expr(h!("Vector2(Max(Min(g.r, Min(g.w, g.h) / 2) - 0.5, 0), Max(Min(g.r, Min(g.w, g.h) / 2) - 0.5, 0))"))?)?;
         let shape = c.CreateSpriteShapeWithGeometry(&line)?;
         shape.SetStrokeThickness(1.0)?;
@@ -177,6 +181,26 @@ impl Glass {
         kids.InsertAtTop(&body)?;
         kids.InsertAtTop(&rim)?;
         kids.InsertAtTop(&above)?;
+        // Where glass meets the top of the screen it flares out into it, like a notch: a little square on each side
+        // with a quarter circle bitten out. Drawn a hundred wide and scaled to half the corner.
+        const EAR: &str = "(g.r * 0.5)";
+        let mut ears = vec![];
+        for right in [false, true] {
+            let ear = c.CreateShapeVisual()?;
+            ear.SetSize(Vector2 { X: 100.0, Y: 100.0 })?;
+            let ring = c.CreateEllipseGeometry()?;
+            ring.SetCenter(Vector2 { X: if right { 100.0 } else { 0.0 }, Y: 100.0 })?;
+            ring.SetRadius(Vector2 { X: 130.0, Y: 130.0 })?;
+            let shape = c.CreateSpriteShapeWithGeometry(&ring)?;
+            shape.SetStrokeThickness(60.0)?;
+            ear.Shapes()?.Append(&shape)?;
+            ears.push(shape);
+            let side = if right { "g.w - 0.5".to_string() } else { format!("0.5 - {EAR}") };
+            ear.StartAnimation(h!("Offset"), &expr(&HSTRING::from(format!("Vector3(g.px - g.w * g.ax + {side}, 0, 0)")))?)?;
+            ear.StartAnimation(h!("Scale"), &expr(&HSTRING::from(format!("Vector3({EAR} / 100, {EAR} / 100, 1)")))?)?;
+            ear.StartAnimation(h!("Opacity"), &expr(h!("g.py - g.h * g.ay < 0.5 ? 1 : 0"))?)?;
+            root.Children()?.InsertAtTop(&ear)?;
+        }
         root.SetIsVisible(false)?;
         Ok(Glass {
             gfx: gfx.clone(),
@@ -187,6 +211,7 @@ impl Glass {
             veil,
             shadow,
             rim,
+            ears,
             content,
             above,
             anchor: Cell::new((0.0, 0.0)),
@@ -262,6 +287,10 @@ impl Glass {
         tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.tint.0))?)?;
         tint.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.tint.1))?)?;
         self.tint.SetBrush(&tint)?;
+        // Too small for the blur behind the glass to be missed: its tint alone.
+        for ear in &self.ears {
+            ear.SetStrokeBrush(&c.CreateColorBrushWithColor(ui_color(p.tint.0))?)?;
+        }
 
         let rim = c.CreateLinearGradientBrush()?;
         rim.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;

@@ -10,6 +10,85 @@ use smooth_core::stash::StashKind;
 use smooth_core::{rect, Rect};
 
 const W: f32 = 456.0;
+/// As an island at the top it is as wide as the other pages of that.
+const NARROW: f32 = 432.0;
+/// The two cards in place of the heading there.
+const TILE: f32 = 100.0;
+/// The list of the page of the island for to-dos and notifications.
+const PAGE_LIST: f32 = 300.0;
+fn isle(st: &State) -> bool {
+    st.cfg.bar.floats_home()
+}
+/// Small, with two cards, until the month is asked for.
+fn tiles(st: &State) -> bool {
+    isle(st) && !(st.month && st.cfg.home.calendar) && !playlists::open(st)
+}
+fn head_height(st: &State) -> f32 {
+    match isle(st) {
+        false => 50.0 + GAP,
+        true if tiles(st) => TILE + GAP,
+        true => 0.0,
+    }
+}
+/// What comes next: two events of today at most, and the next prayer if there is room.
+fn coming(st: &State) -> Vec<(String, String)> {
+    let events = if st.cfg.home.calendar { st.agenda(st.today()) } else { vec![] };
+    let mut v: Vec<_> = events.into_iter().filter(|e| e.0 >= st.now).take(2).map(|e| (st.clock(minutes(e.0)), e.2.to_string())).collect();
+    if let Some((p, at)) = st.next_prayer().filter(|_| v.len() < 2) {
+        v.push((super::prayers::clock(st, at), tr(p.name()).to_string()));
+    }
+    v
+}
+fn cards(ui: &mut Ui, r: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    let [day, next] = r.columns(2, GAP)[..] else { return };
+    for card in [day, next] {
+        ui.card(card);
+    }
+    if st.cfg.home.calendar {
+        ui.spot(r, tr("Whole month"), round::CARD, Act::Month);
+    }
+    let today = st.today();
+    let mut a = day.inset(12.0, 10.0);
+    ui.text(&capital(&st.long_date(today)), a.cut_top(18.0), ty::SMALL, 400, c.dim);
+    ui.text(&st.clock(minutes(st.now)), a.cut_top(40.0), ty::HERO, 600, c.text);
+    ui.text(&greeting(st), a, ty::SMALL, 400, c.faint);
+    let mut a = next.inset(12.0, 10.0);
+    let list = coming(st);
+    if list.is_empty() {
+        ui.text(tr("Nothing planned"), a, ty::BODY, 400, c.dim);
+    }
+    for (when, what) in list {
+        ui.text(&when, a.cut_top(16.0), ty::CAPTION, 600, c.accent);
+        ui.text(&what, a.cut_top(22.0), ty::BODY, 600, c.text);
+    }
+}
+/// The tabs of the page for to-dos and notifications.
+fn lists(st: &State) -> Vec<Tab> {
+    tabs(st).into_iter().filter(|t| *t != Tab::Stash).collect()
+}
+pub fn lists_size(st: &State, ctx: Ctx) -> (f32, f32) {
+    let field = if tab(st) == Some(Tab::Todo) { 42.0 } else { 0.0 };
+    (NARROW, (2.0 * PAD + 36.0 + GAP + PAGE_LIST + field).min(ctx.h - 90.0))
+}
+pub fn lists_draw(ui: &mut Ui) {
+    let st = ui.st;
+    let mut a = ui.p.area().inset(PAD, PAD);
+    let Some(on) = tab(st) else { return };
+    let items: Vec<_> = lists(st)
+        .into_iter()
+        .map(|t| {
+            let (name, n) = match t {
+                Tab::Todo => (tr("To do"), st.todos.iter().filter(|t| !t.done).count()),
+                _ => (tr("Notifications"), st.unread()),
+            };
+            (if n > 0 { format!("{name}  {n}") } else { name.to_string() }, t == on, Act::Tab(t))
+        })
+        .collect();
+    ui.segments(a.cut_top(36.0), &items);
+    a.cut_top(GAP);
+    list_area(ui, a, on);
+}
 const PAD: f32 = 18.0;
 /// The list under the tabs, with three notifications in it, and with six.
 const LIST: f32 = 186.0;
@@ -63,7 +142,7 @@ struct Parts {
 }
 impl Parts {
     fn height(&self, st: &State, weeks: usize) -> f32 {
-        let mut y = PAD + 50.0 + GAP;
+        let mut y = PAD + head_height(st);
         if self.media {
             y += 116.0 + GAP;
         }
@@ -92,6 +171,11 @@ fn parts(st: &State, ctx: Ctx) -> Parts {
     let media = h.media && st.track.is_some();
     let open = playlists::open(st);
     let mut p = Parts { media, shortcut: !media && playlists::there(st), timer: h.timer && !open, calendar: h.calendar, list: if open { Some(SHORT) } else { tab(st).map(|_| SHORT) }, events: 1 };
+    // The lists have a page of their own up there.
+    if isle(st) && !open {
+        (p.list, p.calendar) = (None, h.calendar && st.month);
+        return p;
+    }
     // Even one week can crowd out the tabs at high DPI. Use the existing standalone panels then.
     let month_fits = room >= 2.0 * PAD + 50.0 + GAP + CALENDAR_FRAME + WEEKS as f32 * 28.0 + EVENT;
     if (!st.month && p.height(st, 1) > room) || (st.month && !month_fits) {
@@ -136,7 +220,8 @@ pub fn crowded_out(st: &State, ctx: Ctx) -> bool {
 }
 
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
-    (W, parts(st, ctx).height(st, weeks(st)).min(ctx.h - 24.0))
+    let w = if isle(st) { NARROW } else { W };
+    (w, parts(st, ctx).height(st, weeks(st)).min(ctx.h - 24.0))
 }
 
 pub fn player_size(st: &State, ctx: Ctx) -> (f32, f32) {
@@ -183,10 +268,8 @@ fn no_words(ui: &mut Ui, list: Rect) {
     }
 }
 
-pub fn draw(ui: &mut Ui) {
+fn heading(ui: &mut Ui, a: &mut Rect, parts: &Parts) {
     let (st, c) = (ui.st, ui.c);
-    let parts = parts(st, ui.ctx);
-    let mut a = ui.p.area().inset(PAD, PAD);
     let mut head = a.cut_top(50.0);
     a.cut_top(GAP);
     ui.pin(&mut head, &What::Home);
@@ -217,6 +300,19 @@ pub fn draw(ui: &mut Ui) {
     }
     ui.say(head, format!("{hello}. {date}. {time}"));
     ui.text(&date, rect(head.x, head.y + 28.0, head.w, 18.0), ty::SMALL, 400, c.dim);
+}
+pub fn draw(ui: &mut Ui) {
+    let st = ui.st;
+    let parts = parts(st, ui.ctx);
+    let mut a = ui.p.area().inset(PAD, PAD);
+    if isle(st) {
+        if tiles(st) {
+            cards(ui, a.cut_top(TILE));
+            a.cut_top(GAP);
+        }
+    } else {
+        heading(ui, &mut a, &parts);
+    }
 
     if parts.media {
         media(ui, a.cut_top(116.0), false);
@@ -251,35 +347,9 @@ pub fn draw(ui: &mut Ui) {
             ui.segments(a.cut_top(36.0), &items);
             a.cut_top(GAP);
         }
-        let mut list = a.cut_top(height);
+        let list = a.cut_top(height);
         a.cut_top(GAP);
-        if on == Tab::Todo {
-            ui.field(list.cut_bottom(36.0), Field::Todo, tr("Add a to-do"), Some(g::ADD), 13.0);
-            list.cut_bottom(6.0);
-        }
-        let rows = rows(st, on);
-        if on == Tab::Notes && rows > 0 {
-            ui.button(list.cut_bottom(28.0).center(170.0, 28.0), None, tr("Clear everything"), Kind::Quiet, Act::NotesClear);
-            list.cut_bottom(6.0);
-        }
-        let alerts = if on == Tab::Notes { super::pc_alerts::height(st, ui.p.shared(), list.w) } else { 0.0 };
-        if rows == 0 && alerts == 0.0 {
-            match on {
-                Tab::Stash if !st.cfg.feeds.clipboard => ui.empty(list, g::STASH, tr("What you copy is not remembered"), tr("You decide that in the settings, under Privacy")),
-                Tab::Stash => ui.empty(list, g::STASH, tr("Nothing here yet"), tr("What you copy waits here for you")),
-                Tab::Todo => ui.empty(list, g::TODO, tr("All done"), tr("Write down what you must not forget")),
-                Tab::Notes if st.notes_denied => {
-                    ui.empty(rect(list.x, list.y, list.w, list.h - 40.0), g::BELL, tr("Windows is not sharing notifications"), tr("Allow access in Windows settings"));
-                    let b = rect(list.cx() - 80.0, list.bottom() - 44.0, 160.0, 32.0);
-                    ui.button(b, None, tr("Open settings"), Kind::Normal, Act::Url("ms-settings:privacy-notifications".into()));
-                }
-                Tab::Notes => ui.empty(list, g::BELL, tr("No notifications"), tr("Enjoy the quiet")),
-                Tab::Lyrics => no_words(ui, list),
-            }
-        } else {
-            let extra = if on == Tab::Stash { 34.0 } else { 0.0 };
-            ui.out.body = Some((list, rows as f32 * row_height(on) + extra + alerts));
-        }
+        list_area(ui, list, on);
     }
     if parts.calendar {
         calendar(ui, a, parts.events, None);
@@ -288,6 +358,36 @@ pub fn draw(ui: &mut Ui) {
 
 /// How many weeks the calendar of the clock shows: always as many as the longest month has, so that it stays as it is while
 /// one turns its leaves.
+fn list_area(ui: &mut Ui, mut list: Rect, on: Tab) {
+    let st = ui.st;
+    if on == Tab::Todo {
+        ui.field(list.cut_bottom(36.0), Field::Todo, tr("Add a to-do"), Some(g::ADD), 13.0);
+        list.cut_bottom(6.0);
+    }
+    let rows = rows(st, on);
+    if on == Tab::Notes && rows > 0 {
+        ui.button(list.cut_bottom(28.0).center(170.0, 28.0), None, tr("Clear everything"), Kind::Quiet, Act::NotesClear);
+        list.cut_bottom(6.0);
+    }
+    let alerts = if on == Tab::Notes { super::pc_alerts::height(st, ui.p.shared(), list.w) } else { 0.0 };
+    if rows == 0 && alerts == 0.0 {
+        match on {
+            Tab::Stash if !st.cfg.feeds.clipboard => ui.empty(list, g::STASH, tr("What you copy is not remembered"), tr("You decide that in the settings, under Privacy")),
+            Tab::Stash => ui.empty(list, g::STASH, tr("Nothing here yet"), tr("What you copy waits here for you")),
+            Tab::Todo => ui.empty(list, g::TODO, tr("All done"), tr("Write down what you must not forget")),
+            Tab::Notes if st.notes_denied => {
+                ui.empty(rect(list.x, list.y, list.w, list.h - 40.0), g::BELL, tr("Windows is not sharing notifications"), tr("Allow access in Windows settings"));
+                let b = rect(list.cx() - 80.0, list.bottom() - 44.0, 160.0, 32.0);
+                ui.button(b, None, tr("Open settings"), Kind::Normal, Act::Url("ms-settings:privacy-notifications".into()));
+            }
+            Tab::Notes => ui.empty(list, g::BELL, tr("No notifications"), tr("Enjoy the quiet")),
+            Tab::Lyrics => no_words(ui, list),
+        }
+    } else {
+        let extra = if on == Tab::Stash { 34.0 } else { 0.0 };
+        ui.out.body = Some((list, rows as f32 * row_height(on) + extra + alerts));
+    }
+}
 const WEEKS: usize = 6;
 fn month_events(st: &State, ctx: Ctx) -> (usize, f32) {
     let rest = 2.0 * PAD + CALENDAR_FRAME + WEEKS as f32 * WEEK;

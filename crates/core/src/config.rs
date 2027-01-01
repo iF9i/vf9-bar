@@ -592,6 +592,21 @@ pub struct Bar {
     pub right: Vec<Island>,
     /// Neither islands nor apps can be dragged to another place.
     pub locked: bool,
+    /// The island of the pill hangs at the top, the rest stays on the bar below. Only with the bar at the bottom.
+    pub island: bool,
+    /// A gap between the top of the screen and that island.
+    pub island_floating: bool,
+    /// It opens with a click, not by pointing at it.
+    pub island_click: bool,
+    /// Network, sound and battery are up on the island, not on the bar below.
+    pub island_controls: bool,
+    pub island_date: bool,
+    pub island_battery: bool,
+    pub island_prayer: bool,
+    /// It stays while the bar below hides.
+    pub island_stays: bool,
+    /// It hides from a maximised window too.
+    pub island_tuck: bool,
     pub joined: Vec<Vec<Island>>,
     pub dim: bool,
     #[serde(rename = "screens")]
@@ -720,6 +735,10 @@ impl Bar {
         self.joined.iter().find(|g| g.contains(&i)).map(Vec::as_slice)
     }
 
+    /// The island at the top has no place of its own on a bar that is not at the bottom.
+    pub fn floats_home(&self) -> bool {
+        self.island && self.edge == Edge::Bottom
+    }
     pub fn parts<'a>(&'a self, i: &'a Island) -> &'a [Island] {
         self.group(*i).unwrap_or(std::slice::from_ref(i))
     }
@@ -1387,6 +1406,15 @@ impl Default for Bar {
             left: vec![],
             right: vec![],
             locked: false,
+            island: false,
+            island_floating: false,
+            island_click: false,
+            island_controls: false,
+            island_date: false,
+            island_battery: true,
+            island_prayer: true,
+            island_stays: true,
+            island_tuck: false,
             joined: vec![],
             dim: false,
             selection: Screens::All,

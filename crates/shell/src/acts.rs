@@ -399,6 +399,13 @@ impl App {
             Act::AiRefresh => self.refresh_ai(),
             Act::WarmUp(account) => self.warm_by_hand(account),
             Act::UseReset => self.use_reset(),
+            Act::Page(t) => {
+                self.st.tab = t;
+                self.dirty |= topic::VIEW;
+                if self.panel() != Some(&What::Lists) {
+                    self.open(What::Lists, None, None);
+                }
+            }
             Act::Tab(t) => {
                 if t == Tab::Notes {
                     self.request_notes();

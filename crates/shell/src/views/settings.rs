@@ -503,6 +503,15 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "bar.backing",
             "bar.locked",
             "bar.scrolling",
+            "bar.island",
+            "bar.island_floating",
+            "bar.island_click",
+            "bar.island_controls",
+            "bar.island_date",
+            "bar.island_battery",
+            "bar.island_prayer",
+            "bar.island_stays",
+            "bar.island_tuck",
         ],
         Page::Islands => &[
             "bar.temperatures",
@@ -857,6 +866,25 @@ fn bar(l: &mut List) {
         l.toggle(tr("Glow at the screen edge"), "", cfg.bar.edge_glow, |c| c.bar.edge_glow ^= true);
         l.toggle(tr("Thin line while hidden"), tr("Shows where the bar comes out, and turns amber when a program wants you"), cfg.bar.line, |c| c.bar.line ^= true);
         l.toggle(tr("Come out when a program wants you"), tr("And stay until you have looked at it"), cfg.bar.on_alert, |c| c.bar.on_alert ^= true);
+    }
+    // The island at the top, with the rest on the bar below.
+    if l.find.is_some() || cfg.bar.edge == Edge::Bottom {
+        l.section(tr("Island"));
+        l.pick(tr("Home"), "", picks!(cfg.bar.island, bar.island; tr("On the bar") => false, tr("Island on top") => true));
+        if l.find.is_some() || cfg.bar.floats_home() {
+            l.pick(tr("Network, sound and battery"), "", picks!(cfg.bar.island_controls, bar.island_controls; tr("On the bar below") => false, tr("On the island") => true));
+            l.pick(tr("Shape"), "", picks!(cfg.bar.island_floating, bar.island_floating; tr("Attached to the edge") => false, tr("Floating") => true));
+            l.pick(tr("Open it"), "", picks!(cfg.bar.island_click, bar.island_click; tr("By pointing") => false, tr("With a click") => true));
+            if l.find.is_some() || cfg.bar.hide != Hide::Never {
+                l.toggle(tr("Island stays"), tr("While the bar is hidden"), cfg.bar.island_stays, |c| c.bar.island_stays ^= true);
+            }
+            l.toggle(tr("Make way for maximised windows"), tr("Rest the pointer at the top edge to bring it back"), cfg.bar.island_tuck, |c| c.bar.island_tuck ^= true);
+            l.toggle(tr("Date on the island"), "", cfg.bar.island_date, |c| c.bar.island_date ^= true);
+            if l.find.is_some() || cfg.bar.island_controls {
+                l.toggle(tr("Battery on the island"), "", cfg.bar.island_battery, |c| c.bar.island_battery ^= true);
+            }
+            l.toggle(tr("Next prayer on the island"), "", cfg.bar.island_prayer, |c| c.bar.island_prayer ^= true);
+        }
     }
     l.section(tr("Layout"));
     let layout = |to: Layout| -> Change { Rc::new(move |c: &mut Config| c.bar.arrange(to)) };

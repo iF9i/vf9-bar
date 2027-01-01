@@ -354,6 +354,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Weather
         }
         "bar" => return Some(vec![]),
+        "island" => {
+            (st.code, st.track) = (None, None);
+            return Some(vec![]);
+        }
         "heat-offer" => {
             st.stats.processor = os::stats::Processor { source: os::sensors::Source::NotSetUp, ..Default::default() };
             What::Thermometer
@@ -534,6 +538,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             }
         }
         "calendar" => What::Calendar,
+        "lists" => { st.tab = Tab::Todo; What::Lists }
         "month" => {
             st.month = true;
             st.tab = Tab::Todo;
@@ -1317,7 +1322,7 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect, scroll: f3
 }
 /// Where that would be opened from: its island, or one of the apps.
 fn source(st: &State, sh: &Shared, mut ctx: Ctx, w: &What) -> Rect {
-    let owner = overlay::panel_owner(w).filter(|_| *w != What::Start).unwrap_or(Island::Apps);
+    let owner = overlay::panel_owner(st, w).filter(|_| *w != What::Start).unwrap_or(Island::Apps);
     let r = layout::islands(st, sh, &mut ctx, None).into_iter().find(|i| i.0 == owner).map_or(Rect::default(), |i| i.1);
     if owner != Island::Apps {
         return r;
